@@ -77,7 +77,7 @@ export default function ATSChecker() {
   return (
     <div className="w-full">
       {/* Main Container Card - Dark theme surface */}
-      <div className="bg-[#181a20] rounded-[26px] border border-white/[0.08] shadow-[0_12px_45px_rgba(0,0,0,0.5)] p-6 sm:p-9 lg:p-11">
+      <div className="bg-[#181a20] rounded-[26px] border border-white/8 shadow-[0_12px_45px_rgba(0,0,0,0.5)] p-6 sm:p-9 lg:p-11">
         {/* Card Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h1 className="text-2xl sm:text-[28px] font-bold text-white tracking-tight">
@@ -290,7 +290,7 @@ export default function ATSChecker() {
 
         {/* Interactive Analysis Results (shown after clicking CHECK ATS SCORE) */}
         {showResults && (
-          <div className="mt-10 pt-8 border-t border-white/[0.08] animate-fadeIn">
+          <div className="mt-10 pt-8 border-t border-white/8 animate-fadeIn">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-[#05d686]/10 text-[#05d686] flex items-center justify-center border border-[#05d686]/25">
@@ -317,7 +317,7 @@ export default function ATSChecker() {
 
             {/* Score Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-[#13151b] border border-white/[0.08] rounded-2xl p-5 text-center">
+              <div className="bg-[#13151b] border border-white/8 rounded-2xl p-5 text-center">
                 <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
                   Overall ATS Score
                 </span>

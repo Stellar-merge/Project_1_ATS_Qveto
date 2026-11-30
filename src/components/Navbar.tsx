@@ -8,8 +8,8 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <header className="static w-full bg-[#111317] border-b border-white/[0.06]">
-      <div className="max-w-[1180px] mx-auto px-4 sm:px-6">
+    <header className="static w-full bg-[#111317] border-b border-white/6">
+      <div className="max-w-295 mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 group">
@@ -132,7 +132,7 @@ export default function Navbar() {
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="sm:hidden bg-[#181a20] border-b border-white/[0.08] px-6 pt-2 pb-6 space-y-3 shadow-2xl">
+        <div className="sm:hidden bg-[#181a20] border-b border-white/8 px-6 pt-2 pb-6 space-y-3 shadow-2xl">
           <Link
             href="#"
             className="block py-2 text-slate-300 hover:text-[#05d686]"

@@ -8,7 +8,7 @@ export default function Home() {
       <Navbar />
 
       {/* Main Container */}
-      <main className="flex-1 max-w-[1180px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-12 flex flex-col">
+      <main className="flex-1 max-w-295 w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-12 flex flex-col">
         <ATSChecker />
       </main>
 
