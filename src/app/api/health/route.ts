@@ -10,7 +10,8 @@ export async function GET() {
             try {
                 await connectDB();
                 return { status: "connected" as const };
-            } catch {
+            } catch (error) {
+                console.error("MongoDB connection failed:", error);
                 return { status: "disconnected" as const };
             }
         })(),
