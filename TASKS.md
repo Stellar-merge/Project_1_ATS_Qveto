@@ -32,17 +32,17 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 
 ### Task 1.2 — Database Schema & Migrations
 **Role:** Database Architect
-- [ ] Define PostgreSQL schema with PKs, FKs, status enums, timestamps, and ownership relationships for all 12 PRD entities:
+- [x] Define PostgreSQL schema with PKs, FKs, status enums, timestamps, and ownership relationships for all 12 PRD entities:
   - `users`, `roles`, `companies`, `jobs`, `candidate_profiles`, `applications`, `resume_metadata`, `interview_events`, `interview_feedback`, `offer_records`, `notification_events`, `onboarding_tasks`
-- [ ] Add migration runner script in `backend/` and initial SQL migrations in `database/migrations/`
-- [ ] Document ER diagram and role permission matrix (`Admin`, `HR`, `Candidate`) in `docs/`
-- [ ] **Done when:** Migrations run cleanly from scratch and `docs/` contains the ER diagram and permission matrix.
+- [x] Add migration runner script in `backend/` and initial SQL migrations in `database/migrations/`
+- [x] Document ER diagram and role permission matrix (`Admin`, `HR`, `Candidate`) in `docs/`
+- [x] **Done when:** Migrations run cleanly from scratch and `docs/` contains the ER diagram and permission matrix. *(Verified via `migrate.ts` against in-process PostgreSQL / PGlite; also run `npm run migrate` once your Task 1.1 `.env` DB is connected)*
 
 ### Task 1.3 — Synthetic Seed Data
 **Role:** Backend Engineer
-- [ ] Create seed script (`database/seed/`) with synthetic Admin, HR, and Candidate accounts
-- [ ] Seed sample companies, open/closed jobs, and sample applications (no real resumes or PII)
-- [ ] **Done when:** Running the seed command populates a reproducible demo dataset.
+- [x] Create seed script (`database/seed/`) with synthetic Admin, HR, and Candidate accounts
+- [x] Seed sample companies, open/closed jobs, and sample applications (no real resumes or PII)
+- [x] **Done when:** Running the seed command populates a reproducible demo dataset. *(Verified via `seed.ts` against in-process PostgreSQL / PGlite; also run `npm run seed` once your Task 1.1 `.env` DB is connected)*
 
 ### Task 1.4 — Authentication, RBAC & Auth UI
 **Role:** Security & Full-Stack Engineer
