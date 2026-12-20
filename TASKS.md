@@ -61,10 +61,10 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 
 ### Task 1.5 — Shared Dashboard Shell & Layout
 **Role:** Frontend Engineer
-- [ ] Build reusable `src/components/DashboardShell.tsx` (sidebar + top header + mobile drawer) in the dark `#111317` / `#181a20` / `#05d686` theme
-- [ ] Render role-appropriate sidebar navigation items (`Admin`, `HR`, `Candidate`)
-- [ ] Add reusable UI primitives (`StatusBadge`, `EmptyState`, `LoadingSpinner`, `ErrorBanner`)
-- [ ] **Done when:** All `/dashboard/*` routes share a consistent, responsive shell.
+- [x] Build reusable `src/components/DashboardShell.tsx` (sidebar + top header + mobile drawer) in the dark `#111317` / `#181a20` / `#05d686` theme
+- [x] Render role-appropriate sidebar navigation items (`Admin`, `HR`, `Candidate`)
+- [x] Add reusable UI primitives (`StatusBadge`, `EmptyState`, `LoadingSpinner`, `ErrorBanner`)
+- [x] **Done when:** All `/dashboard/*` routes share a consistent, responsive shell. *(Integrated with `AuthContext` & `ProtectedRoute` via `src/components/DashboardLayoutClient.tsx` and `src/app/dashboard/layout.tsx`)*
 
 ---
 
