@@ -15,7 +15,12 @@ export const env = {
   pgUser: process.env.PGUSER ?? "ats_user",
   pgPassword: process.env.PGPASSWORD ?? "ats_password",
   pgDatabase: process.env.PGDATABASE ?? "ats_qveto",
-  jwtSecret: process.env.JWT_SECRET ?? "",
+  jwtSecret:
+    process.env.JWT_SECRET ||
+    (process.env.NODE_ENV === "production"
+      ? ""
+      : "dev_only_insecure_secret_change_in_env"),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
+  cookieName: "ats_token",
   uploadDir: process.env.UPLOAD_DIR ?? "../uploads",
 };
