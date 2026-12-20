@@ -73,8 +73,8 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 ### Task 2.1 — Job Management (HR & Admin) + Public Job Board
 **Role:** Full-Stack Engineer
 - **Backend (`backend/`):**
-  - [ ] Build `GET /api/jobs` (public published jobs with search/filter/pagination), `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status` (`draft`, `published`, `closed`, `archived`)
-  - [ ] Enforce server-side validation and `HR`/`Admin` permissions on mutations
+  - [x] Build `GET /api/jobs` (public published jobs with search/filter/pagination), `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status` (`draft`, `published`, `closed`, `archived`)
+  - [x] Enforce server-side validation and `HR`/`Admin` permissions on mutations
 - **Frontend (`src/`):**
   - [ ] Build `/jobs` (search, filters, pagination, empty state) and `/jobs/[id]` (full description + Apply CTA)
   - [ ] Build `/dashboard/jobs` for HR/Admin to create, edit, publish, close, and archive jobs

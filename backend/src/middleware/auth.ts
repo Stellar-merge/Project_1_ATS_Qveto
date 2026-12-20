@@ -70,6 +70,54 @@ export async function authenticate(
 }
 
 /**
+ * Optionally authenticates the caller if a valid token is present.
+ * Leaves `req.user` undefined for unauthenticated or invalid-token requests.
+ */
+export async function optionalAuthenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  const token = extractToken(req);
+  if (!token) {
+    next();
+    return;
+  }
+
+  try {
+    const decoded = verifyAuthToken(token);
+    const result = await pool.query<{
+      id: string;
+      email: string;
+      full_name: string;
+      role: UserRole;
+      company_id: string | null;
+      is_active: boolean;
+    }>(
+      `SELECT u.id, u.email, u.full_name, r.name AS role, u.company_id, u.is_active
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+       WHERE u.id = $1`,
+      [decoded.sub]
+    );
+
+    const row = result.rows[0];
+    if (row && row.is_active) {
+      req.user = {
+        id: row.id,
+        email: row.email,
+        fullName: row.full_name,
+        role: row.role,
+        companyId: row.company_id,
+      };
+    }
+  } catch {
+    // Public routes proceed unauthenticated when token is invalid/expired
+  }
+  next();
+}
+
+/**
  * Enforces server-side role-based access control on authenticated routes.
  */
 export function requireRole(allowedRoles: UserRole[]) {
