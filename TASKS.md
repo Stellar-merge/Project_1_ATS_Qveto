@@ -47,17 +47,17 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 ### Task 1.4 — Authentication, RBAC & Auth UI
 **Role:** Security & Full-Stack Engineer
 - **Backend (`backend/`):**
-  - [ ] Implement password hashing (`bcrypt`/`argon2`) and JWT/session auth with expiration
-  - [ ] Build `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
-  - [ ] Build server-side RBAC middleware (`authenticate`, `requireRole(['ADMIN', 'HR', 'CANDIDATE'])`)
+  - [x] Implement password hashing (`bcryptjs`) and JWT/httpOnly cookie auth with expiration
+  - [x] Build `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+  - [x] Build server-side RBAC middleware (`authenticate`, `requireRole(['ADMIN', 'HR', 'CANDIDATE'])`)
 - **Frontend (`src/`):**
-  - [ ] Create `src/lib/api.ts` (typed fetch wrapper targeting `NEXT_PUBLIC_API_URL` with auth token/cookies and error handling)
-  - [ ] Create `src/context/AuthContext.tsx` and wrap `src/app/layout.tsx`
-  - [ ] Create `src/components/ProtectedRoute.tsx` for role-gated dashboard routes
-  - [ ] Build `/login` and `/signup` pages matching the `#111317` / `#05d686` theme with form validation and error states
-  - [ ] Build `/about` page (or remove `About Us` if not needed) and wire all `href="#"` links in `src/components/Navbar.tsx`
-  - [ ] Update `src/components/Navbar.tsx` to show user badge + role-specific dashboard links + `Logout` when signed in
-- [ ] **Done when:** Users can register/log in from the UI, Navbar reflects auth state, and unauthorized API calls return `401`/`403`.
+  - [x] Create `src/lib/api.ts` (typed fetch wrapper targeting `NEXT_PUBLIC_API_URL` with auth token/cookies and error handling)
+  - [x] Create `src/context/AuthContext.tsx` and wrap `src/app/layout.tsx`
+  - [x] Create `src/components/ProtectedRoute.tsx` for role-gated dashboard routes
+  - [x] Build `/login` and `/signup` pages matching the `#111317` / `#05d686` theme with form validation and error states
+  - [x] Build `/about` page and wire all `href="#"` links in `src/components/Navbar.tsx`
+  - [x] Update `src/components/Navbar.tsx` to show user badge + `Dashboard` link + `Logout` when signed in
+- [x] **Done when:** Users can register/log in from the UI, Navbar reflects auth state, and unauthorized API calls return `401`/`403`.
 
 ### Task 1.5 — Shared Dashboard Shell & Layout
 **Role:** Frontend Engineer
@@ -73,8 +73,8 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 ### Task 2.1 — Job Management (HR & Admin) + Public Job Board
 **Role:** Full-Stack Engineer
 - **Backend (`backend/`):**
-  - [ ] Build `GET /api/jobs` (public published jobs with search/filter/pagination), `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status` (`draft`, `published`, `closed`, `archived`)
-  - [ ] Enforce server-side validation and `HR`/`Admin` permissions on mutations
+  - [x] Build `GET /api/jobs` (public published jobs with search/filter/pagination), `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status` (`draft`, `published`, `closed`, `archived`)
+  - [x] Enforce server-side validation and `HR`/`Admin` permissions on mutations
 - **Frontend (`src/`):**
   - [ ] Build `/jobs` (search, filters, pagination, empty state) and `/jobs/[id]` (full description + Apply CTA)
   - [ ] Build `/dashboard/jobs` for HR/Admin to create, edit, publish, close, and archive jobs
