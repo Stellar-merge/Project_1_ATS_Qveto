@@ -23,4 +23,5 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
   cookieName: "ats_token",
   uploadDir: process.env.UPLOAD_DIR ?? "../uploads",
+  maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB ?? 5),
 };

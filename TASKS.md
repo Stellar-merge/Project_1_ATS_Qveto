@@ -32,11 +32,11 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 
 ### Task 1.2 — Database Schema & Migrations
 **Role:** Database Architect
-- [x] Define PostgreSQL schema with PKs, FKs, status enums, timestamps, and ownership relationships for all 12 PRD entities:
+- [ ] Define PostgreSQL schema with PKs, FKs, status enums, timestamps, and ownership relationships for all 12 PRD entities:
   - `users`, `roles`, `companies`, `jobs`, `candidate_profiles`, `applications`, `resume_metadata`, `interview_events`, `interview_feedback`, `offer_records`, `notification_events`, `onboarding_tasks`
-- [x] Add migration runner script in `backend/` and initial SQL migrations in `database/migrations/`
-- [x] Document ER diagram and role permission matrix (`Admin`, `HR`, `Candidate`) in `docs/`
-- [x] **Done when:** Migrations run cleanly from scratch and `docs/` contains the ER diagram and permission matrix. *(Verified via `migrate.ts` against in-process PostgreSQL / PGlite; also run `npm run migrate` once your Task 1.1 `.env` DB is connected)*
+- [ ] Add migration runner script in `backend/` and initial SQL migrations in `database/migrations/`
+- [ ] Document ER diagram and role permission matrix (`Admin`, `HR`, `Candidate`) in `docs/`
+- [ ] **Done when:** Migrations run cleanly from scratch and `docs/` contains the ER diagram and permission matrix.
 
 ### Task 1.3 — Synthetic Seed Data
 **Role:** Backend Engineer
@@ -84,38 +84,38 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 ### Task 2.2 — Private Resume Upload & Candidate Profile
 **Role:** Backend & Security Engineer
 - **Backend (`backend/`):**
-  - [ ] Build `GET/PUT /api/candidate/profile`
-  - [ ] Build `POST /api/resumes/upload` saving files to private `uploads/` (outside `public/`) using `multer`
-  - [ ] Enforce server-side MIME/extension (`PDF`, `DOCX`, `TXT`) and file size (`MAX_FILE_SIZE_MB`) checks; store metadata in `resume_metadata`
-  - [ ] Build `GET /api/resumes/:id/download` accessible only to the owning Candidate and authorized HR/Admin
+  - [x] Build `GET/PUT /api/candidate/profile`
+  - [x] Build `POST /api/resumes/upload` saving files to private `uploads/` (outside `public/`) using `multer`
+  - [x] Enforce server-side MIME/extension (`PDF`, `DOCX`, `TXT`) and file size (`MAX_FILE_SIZE_MB`) checks; store metadata in `resume_metadata`
+  - [x] Build `GET /api/resumes/:id/download` accessible only to the owning Candidate and authorized HR/Admin
 - **Frontend (`src/`):**
   - [x] Update `src/components/ATSChecker.tsx`:
     - Add client-side file type/size validation before upload
     - Add job description textarea or published-job selector (matching the subtitle)
     - Replace hardcoded `setTimeout` mock results with real backend upload/analysis API calls (and error handling)
   - [x] Add profile & resume management section in `/dashboard/candidate`
-- [ ] **Done when:** Uploaded resumes are stored privately, never publicly served, and protected by RBAC. *(Frontend complete and wired to `/api/candidate/profile`, `/api/resumes/upload`, `/api/resumes/:id/download`; awaiting Task 2.2 backend routes for end-to-end verification)*
+- [x] **Done when:** Uploaded resumes are stored privately, never publicly served, and protected by RBAC.
 
 ### Task 2.3 — Application Submission & Candidate Dashboard
 **Role:** Full-Stack Engineer
 - **Backend (`backend/`):**
-  - [ ] Build `POST /api/applications` (validated online form linking job, candidate, and resume) and `GET /api/applications/me`
-  - [ ] Prevent duplicate applications for the same job by the same candidate
+  - [x] Build `POST /api/applications` (validated online form linking job, candidate, and resume) and `GET /api/applications/me`
+  - [x] Prevent duplicate applications for the same job by the same candidate
 - **Frontend (`src/`):**
-  - [ ] Build Apply modal/page on `/jobs/[id]` (select saved resume or upload new one)
-  - [ ] Build `/dashboard/candidate` showing submitted applications, live stage tracker (`Applied → Screening → Interview → Selected → Offered`), and empty states
-- [ ] **Done when:** Candidates can apply to published jobs and only see their own applications.
+  - [x] Build Apply modal/page on `/jobs/[id]` (select saved resume or upload new one)
+  - [x] Build `/dashboard/candidate` showing submitted applications, live stage tracker (`Applied → Screening → Interview → Selected → Offered`), and empty states
+- [x] **Done when:** Candidates can apply to published jobs and only see their own applications.
 
 ### Task 2.4 — HR Pipeline & Audit Trail
 **Role:** Full-Stack Engineer
 - **Backend (`backend/`):**
-  - [ ] Build `GET /api/hr/applications` (search by candidate/skills, filter by job/stage, pagination)
-  - [ ] Build `PATCH /api/hr/applications/:id/stage` enforcing valid transitions (`Applied → Screening → Interview → Selected → Offered`)
-  - [ ] Record every transition in an application activity/audit log (actor, timestamp, previous/new stage, notes)
+  - [x] Build `GET /api/hr/applications` (search by candidate/skills, filter by job/stage, pagination)
+  - [x] Build `PATCH /api/hr/applications/:id/stage` enforcing valid transitions (`Applied → Screening → Interview → Selected → Offered`)
+  - [x] Record every transition in an application activity/audit log (actor, timestamp, previous/new stage, notes)
 - **Frontend (`src/`):**
-  - [ ] Build `/dashboard/hr` pipeline view (table/board toggle, search/filters, pagination, empty/error states)
-  - [ ] Add stage-transition controls and an application detail drawer showing resume download + audit trail history
-- [ ] **Done when:** Invalid transitions are rejected by the server and full transition history is visible per application.
+  - [x] Build `/dashboard/hr` pipeline view (table/board toggle, search/filters, pagination, empty/error states)
+  - [x] Add stage-transition controls and an application detail drawer showing resume download + audit trail history
+- [x] **Done when:** Invalid transitions are rejected by the server and full transition history is visible per application.
 
 ---
 

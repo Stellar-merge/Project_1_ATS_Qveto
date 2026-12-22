@@ -28,6 +28,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import ApplyJobModal from "@/components/jobs/ApplyJobModal";
 
 export default function JobDetailClient() {
   const params = useParams<{ id: string }>();
@@ -39,6 +40,7 @@ export default function JobDetailClient() {
   const [error, setError] = useState<string | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [applyOpen, setApplyOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -232,12 +234,13 @@ export default function JobDetailClient() {
               <div className="pt-3 border-t border-white/7 space-y-3">
                 {job.status === "published" ? (
                   user?.role === "CANDIDATE" ? (
-                    <Link
-                      href={`/dashboard/candidate?applyJob=${encodeURIComponent(job.id)}`}
-                      className="w-full inline-flex items-center justify-center rounded-xl bg-[#05d686] hover:bg-[#04be77] px-5 py-3 text-sm font-bold text-[#0d1410] transition-all shadow-[0_0_20px_rgba(5,214,134,0.2)]"
+                    <button
+                      type="button"
+                      onClick={() => setApplyOpen(true)}
+                      className="w-full inline-flex items-center justify-center rounded-xl bg-[#05d686] hover:bg-[#04be77] px-5 py-3 text-sm font-bold text-[#0d1410] transition-all shadow-[0_0_20px_rgba(5,214,134,0.2)] cursor-pointer"
                     >
-                      Apply with Saved Resume
-                    </Link>
+                      Apply Now
+                    </button>
                   ) : !user ? (
                     <Link
                       href="/login"
@@ -290,6 +293,14 @@ export default function JobDetailClient() {
             </div>
           </aside>
         </div>
+      )}
+      {applyOpen && job && (
+        <ApplyJobModal
+          jobId={job.id}
+          jobTitle={job.title}
+          companyName={job.companyName}
+          onClose={() => setApplyOpen(false)}
+        />
       )}
     </div>
   );
