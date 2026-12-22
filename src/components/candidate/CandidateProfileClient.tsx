@@ -35,6 +35,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import CandidateApplicationsSection from "@/components/candidate/CandidateApplicationsSection";
 
 function isValidHttpUrl(value: string): boolean {
   try {
@@ -701,16 +702,7 @@ export default function CandidateProfileClient() {
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#181a20] border border-white/8 p-5 space-y-2">
-              <h3 className="text-sm font-bold text-white">My Applications</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Live application submission and stage tracking (
-                <span className="text-slate-300">
-                  Applied → Screening → Interview → Selected → Offered
-                </span>
-                ) will appear here in Task 2.3.
-              </p>
-            </div>
+            <CandidateApplicationsSection refreshTrigger={reloadTick} />
           </section>
         </div>
       )}
