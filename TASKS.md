@@ -76,10 +76,10 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
   - [x] Build `GET /api/jobs` (public published jobs with search/filter/pagination), `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status` (`draft`, `published`, `closed`, `archived`)
   - [x] Enforce server-side validation and `HR`/`Admin` permissions on mutations
 - **Frontend (`src/`):**
-  - [ ] Build `/jobs` (search, filters, pagination, empty state) and `/jobs/[id]` (full description + Apply CTA)
-  - [ ] Build `/dashboard/jobs` for HR/Admin to create, edit, publish, close, and archive jobs
-  - [ ] Update `src/app/page.tsx` to link cleanly to `/jobs` and role dashboards alongside `ATSChecker`
-- [ ] **Done when:** HR/Admin can manage job lifecycles and candidates only see published jobs.
+  - [x] Build `/jobs` (search, filters, pagination, empty state) and `/jobs/[id]` (full description + Apply CTA)
+  - [x] Build `/dashboard/jobs` for HR/Admin to create, edit, publish, close, and archive jobs
+  - [x] Update `src/app/page.tsx` to link cleanly to `/jobs` and role dashboards alongside `ATSChecker`
+- [x] **Done when:** HR/Admin can manage job lifecycles and candidates only see published jobs. *(Verified with ESLint and `next build`; live DB end-to-end check requires local Postgres running)*
 
 ### Task 2.2 — Private Resume Upload & Candidate Profile
 **Role:** Backend & Security Engineer
@@ -89,12 +89,12 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
   - [ ] Enforce server-side MIME/extension (`PDF`, `DOCX`, `TXT`) and file size (`MAX_FILE_SIZE_MB`) checks; store metadata in `resume_metadata`
   - [ ] Build `GET /api/resumes/:id/download` accessible only to the owning Candidate and authorized HR/Admin
 - **Frontend (`src/`):**
-  - [ ] Update `src/components/ATSChecker.tsx`:
+  - [x] Update `src/components/ATSChecker.tsx`:
     - Add client-side file type/size validation before upload
     - Add job description textarea or published-job selector (matching the subtitle)
     - Replace hardcoded `setTimeout` mock results with real backend upload/analysis API calls (and error handling)
-  - [ ] Add profile & resume management section in `/dashboard/candidate`
-- [ ] **Done when:** Uploaded resumes are stored privately, never publicly served, and protected by RBAC.
+  - [x] Add profile & resume management section in `/dashboard/candidate`
+- [ ] **Done when:** Uploaded resumes are stored privately, never publicly served, and protected by RBAC. *(Frontend complete and wired to `/api/candidate/profile`, `/api/resumes/upload`, `/api/resumes/:id/download`; awaiting Task 2.2 backend routes for end-to-end verification)*
 
 ### Task 2.3 — Application Submission & Candidate Dashboard
 **Role:** Full-Stack Engineer

@@ -1,5 +1,8 @@
+import { Suspense } from "react";
 import Navbar from "@/components/Navbar";
 import ATSChecker from "@/components/ATSChecker";
+import HomeQuickLinks from "@/components/HomeQuickLinks";
+import { LoadingSpinner } from "@/components/ui";
 
 export default function Home() {
   return (
@@ -9,12 +12,20 @@ export default function Home() {
 
       {/* Main Container */}
       <main className="flex-1 max-w-295 w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-12 flex flex-col">
-        <ATSChecker />
+        <Suspense
+          fallback={
+            <LoadingSpinner size="lg" label="Loading ATS Checker..." centered />
+          }
+        >
+          <ATSChecker />
+        </Suspense>
+
+        <HomeQuickLinks />
       </main>
 
       {/* Footer subtle brand notes */}
       <footer className="w-full py-6 text-center text-xs text-slate-500">
-        <p>© 2026 ATS. All rights reserved.</p>
+        <p>© 2026 ATS Qveto. All rights reserved.</p>
       </footer>
     </div>
   );

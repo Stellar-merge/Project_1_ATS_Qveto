@@ -94,6 +94,12 @@ export default function Navbar() {
               Home
             </Link>
             <Link
+              href="/jobs"
+              className="text-slate-300 hover:text-[#05d686] transition-colors"
+            >
+              Jobs
+            </Link>
+            <Link
               href="/about"
               className="text-slate-300 hover:text-[#05d686] transition-colors"
             >
@@ -179,6 +185,13 @@ export default function Navbar() {
             className="block py-2 text-slate-300 hover:text-[#05d686]"
           >
             Home
+          </Link>
+          <Link
+            href="/jobs"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block py-2 text-slate-300 hover:text-[#05d686]"
+          >
+            Jobs
           </Link>
           <Link
             href="/about"
