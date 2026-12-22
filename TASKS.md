@@ -147,8 +147,8 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
   - [ ] Build template-based offer endpoints (`POST /api/offers`, `PATCH /api/offers/:id/status` for `draft → issued → accepted → declined`)
   - [ ] Build onboarding task endpoints (`GET/POST/PATCH /api/onboarding`) scoped to the candidate/HR
 - **Frontend (`src/`):**
-  - [ ] Build `/dashboard/offers` for HR to draft/issue offer letters and track onboarding checklists
-  - [ ] Add candidate offer review & accept/decline view + onboarding checklist in `/dashboard/candidate` (never exposing other candidates' data)
+  - [x] Build `/dashboard/offers` for HR to draft/issue offer letters and track onboarding checklists
+  - [x] Add candidate offer review & accept/decline view + onboarding checklist in `/dashboard/candidate` (never exposing other candidates' data)
 - [ ] **Done when:** HR can issue an offer, the candidate can respond, and onboarding tasks update accordingly.
 
 ---
