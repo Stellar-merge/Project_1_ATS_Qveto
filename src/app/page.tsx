@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import Navbar from "@/components/Navbar";
 import ATSChecker from "@/components/ATSChecker";
-import HomeQuickLinks from "@/components/HomeQuickLinks";
 import { LoadingSpinner } from "@/components/ui";
 
 export default function Home() {
@@ -19,8 +18,6 @@ export default function Home() {
         >
           <ATSChecker />
         </Suspense>
-
-        <HomeQuickLinks />
       </main>
 
       {/* Footer subtle brand notes */}

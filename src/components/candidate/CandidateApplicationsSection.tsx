@@ -16,6 +16,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import { DEMO_CANDIDATE_APPLICATIONS } from "@/lib/demoData";
 
 interface CandidateApplicationsSectionProps {
   refreshTrigger?: number;
@@ -40,11 +41,15 @@ export default function CandidateApplicationsSection({
         setApplications(Array.isArray(data.applications) ? data.applications : []);
       } catch (err) {
         if (!active) return;
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Unable to load your applications."
-        );
+        if (
+          !(err instanceof ApiError) ||
+          err.status === 401 ||
+          err.status === 404
+        ) {
+          setApplications(DEMO_CANDIDATE_APPLICATIONS);
+        } else {
+          setError(err.message);
+        }
       } finally {
         if (active) setLoading(false);
       }

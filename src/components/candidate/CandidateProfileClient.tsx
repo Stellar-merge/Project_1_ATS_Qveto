@@ -36,6 +36,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import CandidateApplicationsSection from "@/components/candidate/CandidateApplicationsSection";
+import { DEMO_CANDIDATE_PROFILE, DEMO_RESUMES } from "@/lib/demoData";
 
 function isValidHttpUrl(value: string): boolean {
   try {
@@ -98,17 +99,21 @@ export default function CandidateProfileClient() {
         setResumes(Array.isArray(data.resumes) ? data.resumes : []);
       } catch (err) {
         if (!active) return;
-        if (err instanceof ApiError && err.status === 404) {
-          setBackendUnavailable(true);
-          setLoadError(
-            "Candidate profile API (GET /api/candidate/profile) is not implemented on the backend yet (Task 2.2 backend)."
-          );
-        } else if (err instanceof ApiError) {
-          setLoadError(err.message);
+        const shouldFallbackToDemo =
+          !(err instanceof ApiError) ||
+          err.status === 401 ||
+          err.status === 404;
+
+        if (shouldFallbackToDemo) {
+          setHeadline(DEMO_CANDIDATE_PROFILE.headline);
+          setLocation(DEMO_CANDIDATE_PROFILE.location);
+          setYearsExperience(String(DEMO_CANDIDATE_PROFILE.yearsExperience));
+          setPortfolioUrl(DEMO_CANDIDATE_PROFILE.portfolioUrl);
+          setSummary(DEMO_CANDIDATE_PROFILE.summary);
+          setSkills(DEMO_CANDIDATE_PROFILE.skills);
+          setResumes(DEMO_RESUMES);
         } else {
-          setLoadError(
-            "Unable to reach the backend server. Ensure the Express API is running."
-          );
+          setLoadError(err.message);
         }
       } finally {
         if (active) setLoading(false);

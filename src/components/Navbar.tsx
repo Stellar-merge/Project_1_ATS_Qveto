@@ -1,25 +1,48 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { LogOut, Menu, X } from "lucide-react";
-import { useAuth } from "@/context/AuthContext";
+import { ChevronDown, Menu, ShieldCheck, UserRound, Users, X } from "lucide-react";
+
+const ROLE_OPTIONS = [
+  {
+    label: "Candidate",
+    href: "/dashboard/candidate",
+    icon: UserRound,
+  },
+  {
+    label: "HR",
+    href: "/dashboard/hr",
+    icon: Users,
+  },
+  {
+    label: "Admin",
+    href: "/dashboard/admin",
+    icon: ShieldCheck,
+  },
+] as const;
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, isLoading, logout } = useAuth();
-  const router = useRouter();
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const handleLogout = async () => {
-    await logout();
-    setMobileMenuOpen(false);
-    router.push("/login");
-  };
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setRoleMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   return (
-    <header className="static w-full bg-[#111317] border-b border-white/[0.06]">
-      <div className="max-w-[1180px] mx-auto px-4 sm:px-6">
+    <header className="static w-full bg-[#111317] border-b border-white/6">
+      <div className="max-w-295 mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 group">
@@ -86,7 +109,7 @@ export default function Navbar() {
           </Link>
 
           {/* Desktop Nav Items */}
-          <nav className="hidden sm:flex items-center space-x-7 text-[14px] font-medium text-slate-300">
+          <nav className="hidden sm:flex items-center space-x-6 text-[14px] font-medium text-slate-300">
             <Link
               href="/"
               className="text-slate-300 hover:text-[#05d686] transition-colors"
@@ -106,61 +129,78 @@ export default function Navbar() {
               About Us
             </Link>
 
-            {!isLoading && user ? (
-              <>
-                <Link
-                  href="/dashboard"
-                  className="text-slate-300 hover:text-[#05d686] transition-colors"
-                >
-                  Dashboard
-                </Link>
-                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-[#05d686]/10 text-[#05d686] border border-[#05d686]/25">
-                  {user.fullName.split(" ")[0]} · {user.role}
-                </span>
+            {/* Right Section: Role Dropdown + Sign In & Sign Up */}
+            <div className="flex items-center gap-3 pl-2">
+              {/* Role Selector Dropdown */}
+              <div className="relative" ref={dropdownRef}>
                 <button
                   type="button"
-                  onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 text-slate-300 hover:text-rose-400 transition-colors cursor-pointer"
+                  onClick={() => setRoleMenuOpen((prev) => !prev)}
+                  aria-expanded={roleMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#181a20] hover:border-[#05d686]/45 px-3.5 py-2 text-[13px] font-medium text-slate-200 transition-colors cursor-pointer"
                 >
-                  <LogOut className="w-4 h-4" />
-                  Logout
+                  <span>Portals</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform ${
+                      roleMenuOpen ? "rotate-180 text-[#05d686]" : ""
+                    }`}
+                  />
                 </button>
-              </>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className="text-slate-300 hover:text-[#05d686] transition-colors"
-                >
-                  Login
-                </Link>
-                <Link
-                  href="/signup"
-                  className="bg-[#05d686] hover:bg-[#04be77] text-[#0d1410] font-semibold px-5 py-2 rounded-xl transition-all shadow-[0_0_20px_rgba(5,214,134,0.2)] hover:shadow-[0_0_25px_rgba(5,214,134,0.35)] active:scale-95"
-                >
-                  Sign Up
-                </Link>
-              </>
-            )}
-          </nav>
 
-          {/* Mobile menu button */}
-          <div className="flex sm:hidden items-center gap-3">
-            {!isLoading && user ? (
+                {roleMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-44 rounded-xl bg-[#181a20] border border-white/10 shadow-2xl py-1.5 z-50"
+                  >
+                    {ROLE_OPTIONS.map((option) => {
+                      const Icon = option.icon;
+                      return (
+                        <Link
+                          key={option.label}
+                          href={option.href}
+                          role="menuitem"
+                          onClick={() => setRoleMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-200 hover:bg-[#05d686]/10 hover:text-[#05d686] transition-colors"
+                        >
+                          <Icon className="w-4 h-4 text-[#05d686]" />
+                          <span>{option.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <Link
-                href="/dashboard"
-                className="bg-[#05d686] text-[#0d1410] text-xs font-semibold px-3.5 py-2 rounded-lg"
+                href="/login"
+                className="rounded-xl border border-white/10 bg-[#181a20] hover:border-white/25 px-4 py-2 text-[13px] font-medium text-slate-200 hover:text-white transition-colors"
               >
-                Dashboard
+                Sign In
               </Link>
-            ) : (
               <Link
                 href="/signup"
-                className="bg-[#05d686] text-[#0d1410] text-xs font-semibold px-4 py-2 rounded-lg"
+                className="bg-[#05d686] hover:bg-[#04be77] text-[#0d1410] font-semibold px-4 py-2 rounded-xl text-[13px] transition-all shadow-[0_0_20px_rgba(5,214,134,0.2)] hover:shadow-[0_0_25px_rgba(5,214,134,0.35)] active:scale-95"
               >
                 Sign Up
               </Link>
-            )}
+            </div>
+          </nav>
+
+          {/* Mobile menu button */}
+          <div className="flex sm:hidden items-center gap-2">
+            <Link
+              href="/login"
+              className="border border-white/15 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg"
+            >
+              Sign In
+            </Link>
+            <Link
+              href="/signup"
+              className="bg-[#05d686] text-[#0d1410] text-xs font-semibold px-3 py-2 rounded-lg"
+            >
+              Sign Up
+            </Link>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 text-slate-300 hover:text-white focus:outline-none"
@@ -178,7 +218,7 @@ export default function Navbar() {
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="sm:hidden bg-[#181a20] border-b border-white/[0.08] px-6 pt-2 pb-6 space-y-3 shadow-2xl">
+        <div className="sm:hidden bg-[#181a20] border-b border-white/8 px-6 pt-2 pb-6 space-y-2 shadow-2xl">
           <Link
             href="/"
             onClick={() => setMobileMenuOpen(false)}
@@ -200,32 +240,22 @@ export default function Navbar() {
           >
             About Us
           </Link>
-          {!isLoading && user ? (
-            <>
+
+          <div className="pt-2 border-t border-white/10 space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 pb-1">
+              Portals
+            </p>
+            {ROLE_OPTIONS.map((option) => (
               <Link
-                href="/dashboard"
+                key={option.label}
+                href={option.href}
                 onClick={() => setMobileMenuOpen(false)}
                 className="block py-2 text-slate-300 hover:text-[#05d686]"
               >
-                Dashboard ({user.role})
+                {option.label}
               </Link>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="block w-full text-left py-2 text-rose-400 hover:text-rose-300 cursor-pointer"
-              >
-                Logout
-              </button>
-            </>
-          ) : (
-            <Link
-              href="/login"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-2 text-slate-300 hover:text-[#05d686]"
-            >
-              Login
-            </Link>
-          )}
+            ))}
+          </div>
         </div>
       )}
     </header>

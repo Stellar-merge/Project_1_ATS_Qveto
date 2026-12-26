@@ -24,4 +24,10 @@ export const env = {
   cookieName: "ats_token",
   uploadDir: process.env.UPLOAD_DIR ?? "../uploads",
   maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB ?? 5),
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "",
+  supabasePublishableKey:
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+    process.env.SUPABASE_ANON_KEY ??
+    "",
 };
