@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { pool } from "../config/db.js";
@@ -184,6 +185,157 @@ router.post("/login", async (req, res) => {
   } catch (err) {
     console.error("Login error:", err);
     res.status(500).json({ error: "Failed to log in" });
+  }
+});
+
+/**
+ * POST /api/auth/supabase-exchange
+ * Verifies a Supabase OAuth access token, provisions/looks up the local PostgreSQL
+ * user (defaulting new OAuth users to CANDIDATE), and issues an ats_token cookie + JWT.
+ */
+router.post("/supabase-exchange", async (req, res) => {
+  const accessToken =
+    typeof req.body?.accessToken === "string" ? req.body.accessToken.trim() : "";
+
+  if (!accessToken) {
+    res.status(400).json({ error: "Supabase accessToken is required" });
+    return;
+  }
+
+  if (!env.supabaseUrl || !env.supabasePublishableKey) {
+    res.status(500).json({
+      error: "Supabase URL and publishable key are not configured on the backend",
+    });
+    return;
+  }
+
+  try {
+    const supaRes = await fetch(`${env.supabaseUrl}/auth/v1/user`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        apikey: env.supabasePublishableKey,
+      },
+    });
+
+    if (!supaRes.ok) {
+      res.status(401).json({ error: "Invalid or expired Supabase session" });
+      return;
+    }
+
+    const supaUser = (await supaRes.json()) as {
+      email?: string;
+      user_metadata?: {
+        full_name?: string;
+        name?: string;
+      };
+    };
+
+    const email = supaUser.email?.trim().toLowerCase();
+    if (!email) {
+      res.status(400).json({ error: "Google account did not return an email address" });
+      return;
+    }
+
+    const rawName =
+      supaUser.user_metadata?.full_name ??
+      supaUser.user_metadata?.name ??
+      email.split("@")[0];
+    const fullName = rawName.trim().slice(0, 160) || "Candidate User";
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+
+      const existingRes = await client.query<{
+        id: string;
+        email: string;
+        full_name: string;
+        role: UserRole;
+        company_id: string | null;
+        is_active: boolean;
+      }>(
+        `SELECT u.id, u.email, u.full_name, r.name AS role, u.company_id, u.is_active
+         FROM users u
+         JOIN roles r ON r.id = u.role_id
+         WHERE u.email = $1`,
+        [email]
+      );
+
+      let user: AuthenticatedUser;
+      const existing = existingRes.rows[0];
+
+      if (existing) {
+        if (!existing.is_active) {
+          await client.query("ROLLBACK");
+          res.status(403).json({ error: "Account is deactivated" });
+          return;
+        }
+        user = {
+          id: existing.id,
+          email: existing.email,
+          fullName: existing.full_name,
+          role: existing.role,
+          companyId: existing.company_id,
+        };
+      } else {
+        const roleRes = await client.query<{ id: string }>(
+          "SELECT id FROM roles WHERE name = 'CANDIDATE' LIMIT 1"
+        );
+        const candidateRoleId = roleRes.rows[0]?.id;
+        if (!candidateRoleId) {
+          await client.query("ROLLBACK");
+          res.status(500).json({ error: "CANDIDATE role is not configured" });
+          return;
+        }
+
+        const randomSecret = crypto.randomBytes(32).toString("hex");
+        const passwordHash = await hashPassword(randomSecret);
+        const inserted = await client.query<{
+          id: string;
+          email: string;
+          full_name: string;
+          company_id: string | null;
+        }>(
+          `INSERT INTO users (role_id, email, password_hash, full_name)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, email, full_name, company_id`,
+          [candidateRoleId, email, passwordHash, fullName]
+        );
+
+        const created = inserted.rows[0];
+        await client.query(
+          "INSERT INTO candidate_profiles (user_id) VALUES ($1)",
+          [created.id]
+        );
+
+        user = {
+          id: created.id,
+          email: created.email,
+          fullName: created.full_name,
+          role: "CANDIDATE",
+          companyId: created.company_id,
+        };
+      }
+
+      await client.query("COMMIT");
+
+      const token = signAuthToken({
+        sub: user.id,
+        email: user.email,
+        role: user.role,
+      });
+      setAuthCookie(res, token);
+      res.json({ user, token });
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error("Supabase exchange error:", err);
+    res.status(500).json({ error: "Failed to complete Google sign-in" });
   }
 });
 

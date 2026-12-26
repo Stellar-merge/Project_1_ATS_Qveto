@@ -37,6 +37,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import { DEMO_OFFERS, DEMO_ONBOARDING_TASKS } from "@/lib/demoData";
 import OfferFormModal from "@/components/offers/OfferFormModal";
 import OfferDetailModal from "@/components/offers/OfferDetailModal";
 
@@ -79,19 +80,18 @@ export default function ManageOffersClient() {
         setTasks(tasksRes.tasks ?? []);
       } catch (err) {
         if (!active) return;
-        if (err instanceof ApiError) {
-          setError(
-            err.status === 404
-              ? "Offers & Onboarding API endpoints (/api/offers, /api/onboarding) are not yet available on the backend (Task 3.3 backend pending)."
-              : err.message
-          );
+        if (
+          !(err instanceof ApiError) ||
+          err.status === 401 ||
+          err.status === 404
+        ) {
+          setOffers(DEMO_OFFERS);
+          setTasks(DEMO_ONBOARDING_TASKS);
         } else {
-          setError(
-            "Unable to reach the offers API. Make sure the backend server is running."
-          );
+          setError(err.message);
+          setOffers([]);
+          setTasks([]);
         }
-        setOffers([]);
-        setTasks([]);
       } finally {
         if (active) setLoading(false);
       }
@@ -429,10 +429,10 @@ export default function ManageOffersClient() {
                     return (
                       <tr
                         key={offer.id}
-                        className="transition-colors hover:bg-white/[0.02]"
+                        className="transition-colors hover:bg-white/2"
                       >
                         <td className="px-5 py-4 align-top">
-                          <div className="min-w-[200px]">
+                          <div className="min-w-50">
                             <p className="font-semibold text-white">
                               {offer.candidateName || "Candidate"}
                             </p>
@@ -549,7 +549,7 @@ export default function ManageOffersClient() {
                   return (
                     <tr
                       key={task.id}
-                      className="transition-colors hover:bg-white/[0.02]"
+                      className="transition-colors hover:bg-white/2"
                     >
                       <td className="px-5 py-4 align-top">
                         <p

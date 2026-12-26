@@ -9,6 +9,8 @@ import candidateRouter from "./routes/candidate.js";
 import healthRouter from "./routes/health.js";
 import hrRouter from "./routes/hr.js";
 import jobsRouter from "./routes/jobs.js";
+import offersRouter from "./routes/offers.js";
+import onboardingRouter from "./routes/onboarding.js";
 import resumesRouter from "./routes/resumes.js";
 
 export const app = express();
@@ -30,6 +32,8 @@ app.use("/api/candidate", candidateRouter);
 app.use("/api/resumes", resumesRouter);
 app.use("/api/applications", applicationsRouter);
 app.use("/api/hr", hrRouter);
+app.use("/api/offers", offersRouter);
+app.use("/api/onboarding", onboardingRouter);
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error("Unhandled error:", err);

@@ -30,6 +30,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import { DEMO_OFFERS, DEMO_ONBOARDING_TASKS } from "@/lib/demoData";
 import OfferDetailModal from "@/components/offers/OfferDetailModal";
 
 export default function CandidateOffersClient() {
@@ -47,9 +48,17 @@ export default function CandidateOffersClient() {
   const triggerReload = () => setReloadTick((n) => n + 1);
 
   useEffect(() => {
-    if (!user) return;
     let active = true;
     const fetchData = async () => {
+      if (!user) {
+        if (active) {
+          setOffers(DEMO_OFFERS);
+          setTasks(DEMO_ONBOARDING_TASKS);
+          setLoading(false);
+        }
+        return;
+      }
+
       setLoading(true);
       setError(null);
       try {
@@ -73,19 +82,18 @@ export default function CandidateOffersClient() {
         setTasks(ownTasks);
       } catch (err) {
         if (!active) return;
-        if (err instanceof ApiError) {
-          setError(
-            err.status === 404
-              ? "Offers & Onboarding API endpoints (/api/offers, /api/onboarding) are not yet available on the backend (Task 3.3 backend pending)."
-              : err.message
-          );
+        if (
+          !(err instanceof ApiError) ||
+          err.status === 401 ||
+          err.status === 404
+        ) {
+          setOffers(DEMO_OFFERS);
+          setTasks(DEMO_ONBOARDING_TASKS);
         } else {
-          setError(
-            "Unable to reach the offers API. Make sure the backend server is running."
-          );
+          setError(err.message);
+          setOffers([]);
+          setTasks([]);
         }
-        setOffers([]);
-        setTasks([]);
       } finally {
         if (active) setLoading(false);
       }

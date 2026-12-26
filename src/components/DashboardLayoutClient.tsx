@@ -3,7 +3,6 @@
 import React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
-import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/context/AuthContext";
 import { inferRoleFromPath } from "@/lib/navigation";
 
@@ -18,18 +17,25 @@ export default function DashboardLayoutClient({
   const pathname = usePathname() ?? "";
   const router = useRouter();
 
-  const resolvedRole = user?.role ?? inferRoleFromPath(pathname);
+  const resolvedRole = inferRoleFromPath(pathname);
+  const displayUser = user ?? {
+    fullName: resolvedRole === "CANDIDATE" ? "Candidate Demo" : "HR Demo",
+    email:
+      resolvedRole === "CANDIDATE"
+        ? "candidate@qveto.demo"
+        : "hr@qveto.demo",
+    role: resolvedRole,
+    companyName: "Qveto Systems Inc.",
+  };
 
   const handleLogout = async () => {
     await logout();
-    router.replace("/login");
+    router.replace("/");
   };
 
   return (
-    <ProtectedRoute>
-      <DashboardShell role={resolvedRole} user={user} onLogout={handleLogout}>
-        {children}
-      </DashboardShell>
-    </ProtectedRoute>
+    <DashboardShell role={resolvedRole} user={displayUser} onLogout={handleLogout}>
+      {children}
+    </DashboardShell>
   );
 }

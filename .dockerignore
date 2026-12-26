@@ -1,0 +1,14 @@
+node_modules
+backend
+tests
+database
+.next
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+uploads
+backend/uploads
+npm-debug.log*
+*.tsbuildinfo

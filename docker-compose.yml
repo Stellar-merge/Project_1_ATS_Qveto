@@ -4,18 +4,68 @@ services:
     container_name: ats_qveto_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ats_user
-      POSTGRES_PASSWORD: ats_password
-      POSTGRES_DB: ats_qveto
+      POSTGRES_USER: ${PGUSER:-ats_user}
+      POSTGRES_PASSWORD: ${PGPASSWORD:-ats_password}
+      POSTGRES_DB: ${PGDATABASE:-ats_qveto}
     ports:
       - "5432:5432"
     volumes:
       - ats_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ats_user -d ats_qveto"]
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-ats_user} -d ${PGDATABASE:-ats_qveto}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ats_qveto_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 5000
+      NODE_ENV: production
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      DATABASE_URL: postgresql://${PGUSER:-ats_user}:${PGPASSWORD:-ats_password}@postgres:5432/${PGDATABASE:-ats_qveto}
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${PGUSER:-ats_user}
+      PGPASSWORD: ${PGPASSWORD:-ats_password}
+      PGDATABASE: ${PGDATABASE:-ats_qveto}
+      JWT_SECRET: ${JWT_SECRET:-change_me_to_a_long_random_secret}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      UPLOAD_DIR: /app/uploads
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-5}
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+    ports:
+      - "5000:5000"
+    volumes:
+      - ats_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000/api}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+    container_name: ats_qveto_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "3000:3000"
+
 volumes:
   ats_postgres_data:
+  ats_uploads:

@@ -29,6 +29,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import ApplyJobModal from "@/components/jobs/ApplyJobModal";
+import { DEMO_JOBS } from "@/lib/demoData";
 
 export default function JobDetailClient() {
   const params = useParams<{ id: string }>();
@@ -61,13 +62,17 @@ export default function JobDetailClient() {
         setJob(data.job);
       } catch (err) {
         if (!active) return;
-        if (err instanceof ApiError) {
+        const demoJob = DEMO_JOBS.find((j) => j.id === jobId) ?? null;
+        if (!(err instanceof ApiError) && demoJob) {
+          setJob(demoJob);
+        } else if (err instanceof ApiError) {
           setError(err.message);
           setErrorStatus(err.status);
+          setJob(null);
         } else {
           setError("Unable to load job details. Make sure the backend server is running.");
+          setJob(null);
         }
-        setJob(null);
       } finally {
         if (active) setLoading(false);
       }

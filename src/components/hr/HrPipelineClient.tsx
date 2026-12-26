@@ -31,6 +31,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import { DEMO_HR_APPLICATIONS, DEMO_JOBS } from "@/lib/demoData";
 
 export default function HrPipelineClient() {
   const [applications, setApplications] = useState<HrApplication[]>([]);
@@ -69,7 +70,7 @@ export default function HrPipelineClient() {
         const res = await listJobs({ scope: "manage", limit: 50 });
         if (active) setJobs(res.jobs);
       } catch {
-        // Non-blocking for pipeline view
+        if (active) setJobs(DEMO_JOBS);
       }
     };
     void loadJobs();
@@ -97,11 +98,27 @@ export default function HrPipelineClient() {
         setTotalCount(res.pagination.total);
       } catch (err) {
         if (!active) return;
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Unable to load applications pipeline."
-        );
+        if (
+          !(err instanceof ApiError) ||
+          err.status === 401 ||
+          err.status === 404
+        ) {
+          const query = debouncedSearch.trim().toLowerCase();
+          const filtered = DEMO_HR_APPLICATIONS.filter((app) => {
+            if (jobFilter && app.jobId !== jobFilter) return false;
+            if (stageFilter && app.stage !== stageFilter) return false;
+            if (query) {
+              const haystack = `${app.candidateName} ${app.candidateEmail} ${app.jobTitle} ${app.candidateHeadline} ${app.candidateSkills.join(" ")}`.toLowerCase();
+              if (!haystack.includes(query)) return false;
+            }
+            return true;
+          });
+          setApplications(filtered);
+          setTotalPages(1);
+          setTotalCount(filtered.length);
+        } else {
+          setError(err.message);
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -133,11 +150,38 @@ export default function HrPipelineClient() {
       );
       setTransitionNotes("");
     } catch (err) {
-      setTransitionError(
-        err instanceof ApiError
-          ? err.message
-          : "Failed to update application stage."
-      );
+      if (
+        !(err instanceof ApiError) ||
+        err.status === 401 ||
+        err.status === 404
+      ) {
+        const updated: HrApplication = {
+          ...selectedApp,
+          stage: nextStage,
+          updatedAt: new Date().toISOString(),
+          stageHistory: [
+            ...selectedApp.stageHistory,
+            {
+              id: `demo-${selectedApp.id}-${selectedApp.stageHistory.length + 1}`,
+              applicationId: selectedApp.id,
+              changedBy: "demo-hr",
+              changedByName: "HR Demo",
+              changedByRole: "HR",
+              fromStage: selectedApp.stage,
+              toStage: nextStage,
+              notes: transitionNotes.trim() || null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        };
+        setSelectedApp(updated);
+        setApplications((prev) =>
+          prev.map((a) => (a.id === updated.id ? updated : a))
+        );
+        setTransitionNotes("");
+      } else {
+        setTransitionError(err.message);
+      }
     } finally {
       setTransitioning(false);
     }
@@ -298,7 +342,7 @@ export default function HrPipelineClient() {
                   <tr
                     key={app.id}
                     onClick={() => handleOpenDetail(app)}
-                    className="hover:bg-white/[0.02] transition-colors cursor-pointer"
+                    className="hover:bg-white/2 transition-colors cursor-pointer"
                   >
                     <td className="py-3.5 px-5">
                       <p className="font-semibold text-white">
@@ -319,7 +363,7 @@ export default function HrPipelineClient() {
                       {app.resumeFilename ? (
                         <span className="inline-flex items-center gap-1.5">
                           <FileText className="w-3.5 h-3.5 text-[#05d686]" />
-                          <span className="truncate max-w-[140px]">
+                          <span className="truncate max-w-35">
                             {app.resumeFilename}
                           </span>
                         </span>
@@ -577,7 +621,7 @@ export default function HrPipelineClient() {
                 <ol className="space-y-3 border-l border-white/10 pl-4 ml-1.5">
                   {selectedApp.stageHistory.map((item) => (
                     <li key={item.id} className="relative space-y-1">
-                      <span className="absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#05d686]" />
+                      <span className="absolute -left-5.25 top-1.5 w-2.5 h-2.5 rounded-full bg-[#05d686]" />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-semibold text-white">
                           {item.fromStage

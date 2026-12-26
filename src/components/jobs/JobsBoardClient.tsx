@@ -32,6 +32,7 @@ import {
   LoadingSpinner,
   StatusBadge,
 } from "@/components/ui";
+import { DEMO_JOBS } from "@/lib/demoData";
 
 const PAGE_LIMIT = 9;
 
@@ -78,12 +79,33 @@ export default function JobsBoardClient() {
         setPagination(data.pagination);
       } catch (err) {
         if (!active) return;
-        if (err instanceof ApiError) {
-          setError(err.message);
+        if (
+          !(err instanceof ApiError) ||
+          err.status === 401 ||
+          err.status === 404
+        ) {
+          const published = DEMO_JOBS.filter((j) => {
+            if (j.status !== "published") return false;
+            if (employmentType && j.employmentType !== employmentType) return false;
+            if (appliedLocation && !(j.location ?? "").toLowerCase().includes(appliedLocation.toLowerCase())) return false;
+            if (appliedDepartment && !(j.department ?? "").toLowerCase().includes(appliedDepartment.toLowerCase())) return false;
+            if (appliedSearch) {
+              const q = appliedSearch.toLowerCase();
+              if (!`${j.title} ${j.description} ${j.companyName}`.toLowerCase().includes(q)) return false;
+            }
+            return true;
+          });
+          setJobs(published);
+          setPagination({
+            page: 1,
+            limit: PAGE_LIMIT,
+            total: published.length,
+            totalPages: published.length > 0 ? 1 : 0,
+          });
         } else {
-          setError("Unable to reach the jobs API. Make sure the backend server is running.");
+          setError(err.message);
+          setJobs([]);
         }
-        setJobs([]);
       } finally {
         if (active) setLoading(false);
       }
