@@ -15,6 +15,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
 import {
+  analyzeResumePublic,
   formatFileSize,
   MAX_RESUME_SIZE_MB,
   uploadResume,
@@ -196,13 +197,29 @@ export default function ATSChecker() {
     const effectiveJobDescription =
       targetMode === "custom" ? customJobDescription.trim() || undefined : undefined;
 
+    const options = {
+      jobId: effectiveJobId,
+      jobDescription: effectiveJobDescription,
+      resumeText: trimmedResumeText || undefined,
+    };
+
     setIsAnalyzing(true);
     try {
-      const data = await uploadResume(selectedFile, {
-        jobId: effectiveJobId,
-        jobDescription: effectiveJobDescription,
-        resumeText: trimmedResumeText || undefined,
-      });
+      let data;
+      if (user) {
+        try {
+          data = await uploadResume(selectedFile, options);
+        } catch (err) {
+          // If session expired, allow seamless public ATS check without blocking
+          if (err instanceof ApiError && err.status === 401) {
+            data = await analyzeResumePublic(selectedFile, options);
+          } else {
+            throw err;
+          }
+        }
+      } else {
+        data = await analyzeResumePublic(selectedFile, options);
+      }
 
       if (data.resume) {
         setSavedResume(data.resume);
@@ -213,8 +230,8 @@ export default function ATSChecker() {
       setStatusMessage(
         data.message ??
           (data.analysis
-            ? "Resume uploaded and analyzed."
-            : "Resume uploaded privately to the server. Analysis breakdown will appear once scoring is enabled on the backend.")
+            ? "Resume analyzed successfully."
+            : "Resume uploaded privately to the server.")
       );
     } catch (err) {
       if (err instanceof ApiError) {
@@ -222,13 +239,7 @@ export default function ATSChecker() {
           setApiError({
             status: 404,
             message:
-              "Resume upload API (POST /api/resumes/upload) is not implemented on the backend yet (Task 2.2 backend).",
-          });
-        } else if (err.status === 401) {
-          setApiError({
-            status: 401,
-            message:
-              "Please sign in to upload your resume privately and run ATS analysis.",
+              "ATS analysis API is not available on the backend server.",
           });
         } else {
           setApiError({ status: err.status, message: err.message });
@@ -679,9 +690,22 @@ export default function ATSChecker() {
             </div>
 
             {statusMessage && (
-              <div className="rounded-xl border border-[#05d686]/25 bg-[#05d686]/10 px-4 py-3 text-xs sm:text-sm text-[#05d686]">
-                {statusMessage}
+              <div className="rounded-xl border border-[#05d686]/25 bg-[#05d686]/10 px-4 py-3 text-xs sm:text-sm text-[#05d686] flex flex-wrap items-center justify-between gap-2">
+                <span>{statusMessage}</span>
+                {analysis?.provider && (
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#13151b] border border-[#05d686]/30 text-slate-200">
+                    {analysis.provider === "gemini"
+                      ? `Gemini (${analysis.model ?? "gemini-2.5-flash"})`
+                      : "Heuristic Fallback"}
+                  </span>
+                )}
               </div>
+            )}
+
+            {analysis?.fallbackReason && (
+              <p className="text-xs text-amber-300/90 px-1">
+                Note: {analysis.fallbackReason}
+              </p>
             )}
 
             {savedResume && !analysis && (
