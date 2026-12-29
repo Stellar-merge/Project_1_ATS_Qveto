@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import { env } from "./config/env.js";
+import { ensureBootstrapData } from "./db/bootstrap.js";
 import applicationsRouter from "./routes/applications.js";
 import analyticsRouter from "./routes/analytics.js";
 import authRouter from "./routes/auth.js";
@@ -17,15 +18,39 @@ import resumesRouter from "./routes/resumes.js";
 
 export const app = express();
 
+const allowedOrigins = new Set(
+  [
+    env.frontendUrl,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "",
+  ].filter(Boolean)
+);
+
 app.use(helmet());
 app.use(
   cors({
-    origin: env.frontendUrl,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin) || origin.endsWith(".vercel.app")) {
+        callback(null, true);
+        return;
+      }
+      callback(null, env.frontendUrl);
+    },
     credentials: true,
   })
 );
 app.use(express.json());
 app.use(cookieParser());
+app.use(async (_req, _res, next) => {
+  try {
+    await ensureBootstrapData();
+  } catch (err) {
+    console.warn(
+      "MongoDB bootstrap skipped on request (check MONGODB_URI):",
+      err instanceof Error ? err.message : err
+    );
+  }
+  next();
+});
 
 app.use("/api", healthRouter);
 app.use("/api/auth", authRouter);

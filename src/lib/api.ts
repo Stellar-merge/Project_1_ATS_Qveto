@@ -18,8 +18,19 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+export function getApiBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== "undefined") {
+    return "/api";
+  }
+  const backendOrigin = (
+    process.env.BACKEND_URL || "http://localhost:5000"
+  ).replace(/\/+$/, "");
+  return `${backendOrigin}/api`;
+}
+
 const TOKEN_STORAGE_KEY = "ats_auth_token";
 
 export function getStoredToken(): string | null {
@@ -54,7 +65,7 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
     ...options,
     headers,
     credentials: "include",

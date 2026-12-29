@@ -1,7 +1,4 @@
-import { ApiError, apiFetch, getStoredToken } from "@/lib/api";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+import { ApiError, apiFetch, getApiBaseUrl, getStoredToken } from "@/lib/api";
 
 export const ALLOWED_RESUME_EXTENSIONS = [".pdf", ".docx", ".txt"] as const;
 
@@ -200,7 +197,7 @@ export async function downloadResume(
   }
 
   const response = await fetch(
-    `${API_BASE_URL}/resumes/${encodeURIComponent(resumeId)}/download`,
+    `${getApiBaseUrl()}/resumes/${encodeURIComponent(resumeId)}/download`,
     {
       method: "GET",
       headers,

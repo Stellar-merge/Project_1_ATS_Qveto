@@ -13,6 +13,11 @@ ensureBootstrapData()
     );
   });
 
-app.listen(env.port, () => {
-  console.log(`ATS backend listening on http://localhost:${env.port}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(env.port, () => {
+    console.log(`ATS backend listening on http://localhost:${env.port}`);
+  });
+}
+
+export { app };
+export default app;
