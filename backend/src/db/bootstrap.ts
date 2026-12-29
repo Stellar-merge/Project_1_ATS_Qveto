@@ -1,11 +1,23 @@
 import { connectMongo } from "../config/db.js";
 import { Company, Role } from "../models/index.js";
 
+let bootstrapPromise: Promise<void> | null = null;
+
 /**
  * Ensures the core roles (ADMIN, HR, CANDIDATE) and default company
  * exist in MongoDB so OAuth & registration work out-of-the-box on empty DBs.
  */
 export async function ensureBootstrapData(): Promise<void> {
+  if (!bootstrapPromise) {
+    bootstrapPromise = runBootstrap().catch((err) => {
+      bootstrapPromise = null;
+      throw err;
+    });
+  }
+  return bootstrapPromise;
+}
+
+async function runBootstrap(): Promise<void> {
   await connectMongo();
 
   const roles: Array<{

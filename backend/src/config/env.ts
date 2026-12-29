@@ -17,7 +17,8 @@ export const env = {
       : "dev_only_insecure_secret_change_in_env"),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
   cookieName: "ats_token",
-  uploadDir: process.env.UPLOAD_DIR ?? "../uploads",
+  uploadDir:
+    process.env.UPLOAD_DIR ?? (process.env.VERCEL ? "/tmp/uploads" : "../uploads"),
   maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB ?? 5),
   geminiApiKey: (process.env.GEMINI_API_KEY ?? "").trim(),
   geminiModel: (process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite").trim() || "gemini-3.5-flash-lite",
