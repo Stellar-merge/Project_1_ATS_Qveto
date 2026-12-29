@@ -52,6 +52,14 @@ app.use(async (_req, _res, next) => {
   next();
 });
 
+app.get("/", (_req, res) => {
+  res.json({
+    status: "ok",
+    service: "ats-qveto-backend",
+    health: "/api/health",
+  });
+});
+
 app.use("/api", healthRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/jobs", jobsRouter);

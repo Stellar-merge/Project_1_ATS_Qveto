@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/frontend/node_modules
 /backend/node_modules
 /.pnp
 .pnp.*
@@ -17,6 +18,9 @@
 # next.js
 /.next/
 /out/
+/frontend/.next/
+/frontend/out/
+/frontend/tsconfig.tsbuildinfo
 
 # production
 /build
@@ -43,6 +47,8 @@ yarn-error.log*
 
 # vercel
 .vercel
+/frontend/.vercel
+/backend/.vercel
 
 # typescript
 *.tsbuildinfo
