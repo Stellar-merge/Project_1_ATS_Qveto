@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { pool } from "../config/db.js";
+import { connectMongo } from "../config/db.js";
 import { env } from "../config/env.js";
+import { ensureBootstrapData } from "../db/bootstrap.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
+import {
+  CandidateProfile,
+  Company,
+  Role,
+  User,
+  type IRole,
+} from "../models/index.js";
 import type { AuthenticatedUser, UserRole } from "../types/auth.js";
 import { hashPassword, signAuthToken, verifyPassword } from "../utils/auth.js";
 
@@ -23,6 +31,11 @@ const loginSchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
+const supabaseExchangeSchema = z.object({
+  accessToken: z.string().trim().min(1, "Supabase accessToken is required"),
+  role: z.enum(["CANDIDATE", "HR"]).default("CANDIDATE"),
+});
+
 function setAuthCookie(res: Response, token: string): void {
   res.cookie(env.cookieName, token, {
     httpOnly: true,
@@ -35,7 +48,7 @@ function setAuthCookie(res: Response, token: string): void {
 
 /**
  * POST /api/auth/register
- * Public registration creates a CANDIDATE user and empty candidate_profiles record.
+ * Public registration creates a CANDIDATE user and CandidateProfile in MongoDB.
  */
 router.post("/register", async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
@@ -47,57 +60,40 @@ router.post("/register", async (req, res) => {
   }
 
   const { fullName, email, password } = parsed.data;
-  const client = await pool.connect();
 
   try {
-    await client.query("BEGIN");
+    await ensureBootstrapData();
 
-    const existing = await client.query("SELECT id FROM users WHERE email = $1", [
-      email,
-    ]);
-    if (existing.rows.length > 0) {
-      await client.query("ROLLBACK");
+    const existing = await User.findOne({ email }).lean();
+    if (existing) {
       res.status(409).json({ error: "An account with this email already exists" });
       return;
     }
 
-    const roleResult = await client.query<{ id: string }>(
-      "SELECT id FROM roles WHERE name = 'CANDIDATE' LIMIT 1"
-    );
-    const candidateRoleId = roleResult.rows[0]?.id;
-    if (!candidateRoleId) {
-      await client.query("ROLLBACK");
-      res.status(500).json({ error: "CANDIDATE role is not configured in database" });
+    const candidateRole = await Role.findOne({ name: "CANDIDATE" }).lean();
+    if (!candidateRole) {
+      res.status(500).json({ error: "CANDIDATE role is not configured" });
       return;
     }
 
     const passwordHash = await hashPassword(password);
-    const userInsert = await client.query<{
-      id: string;
-      email: string;
-      full_name: string;
-      company_id: string | null;
-    }>(
-      `INSERT INTO users (role_id, email, password_hash, full_name)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, email, full_name, company_id`,
-      [candidateRoleId, email, passwordHash, fullName]
-    );
+    const createdUser = await User.create({
+      name: fullName,
+      email,
+      passwordHash,
+      roleId: candidateRole._id,
+      companyId: null,
+      status: "active",
+    });
 
-    const created = userInsert.rows[0];
-    await client.query(
-      "INSERT INTO candidate_profiles (user_id) VALUES ($1)",
-      [created.id]
-    );
-
-    await client.query("COMMIT");
+    await CandidateProfile.create({ userId: createdUser._id });
 
     const user: AuthenticatedUser = {
-      id: created.id,
-      email: created.email,
-      fullName: created.full_name,
+      id: String(createdUser._id),
+      email: createdUser.email,
+      fullName: createdUser.name,
       role: "CANDIDATE",
-      companyId: created.company_id,
+      companyId: null,
     };
 
     const token = signAuthToken({
@@ -106,20 +102,15 @@ router.post("/register", async (req, res) => {
       role: user.role,
     });
     setAuthCookie(res, token);
-
     res.status(201).json({ user, token });
   } catch (err) {
-    await client.query("ROLLBACK");
     console.error("Register error:", err);
     res.status(500).json({ error: "Failed to register account" });
-  } finally {
-    client.release();
   }
 });
 
 /**
  * POST /api/auth/login
- * Authenticates an existing user and issues an httpOnly cookie + JWT token.
  */
 router.post("/login", async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
@@ -133,45 +124,35 @@ router.post("/login", async (req, res) => {
   const { email, password } = parsed.data;
 
   try {
-    const result = await pool.query<{
-      id: string;
-      email: string;
-      full_name: string;
-      password_hash: string;
-      role: UserRole;
-      company_id: string | null;
-      is_active: boolean;
-    }>(
-      `SELECT u.id, u.email, u.full_name, u.password_hash, r.name AS role, u.company_id, u.is_active
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-       WHERE u.email = $1`,
-      [email]
-    );
+    await connectMongo();
+    const userDoc = await User.findOne({ email })
+      .select("+passwordHash")
+      .populate<{ roleId: IRole }>("roleId")
+      .lean();
 
-    const row = result.rows[0];
-    if (!row) {
+    if (!userDoc) {
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
 
-    if (!row.is_active) {
+    if (userDoc.status !== "active") {
       res.status(403).json({ error: "Account is deactivated" });
       return;
     }
 
-    const valid = await verifyPassword(password, row.password_hash);
+    const valid = await verifyPassword(password, userDoc.passwordHash);
     if (!valid) {
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
 
+    const roleName = userDoc.roleId?.name ?? "CANDIDATE";
     const user: AuthenticatedUser = {
-      id: row.id,
-      email: row.email,
-      fullName: row.full_name,
-      role: row.role,
-      companyId: row.company_id,
+      id: String(userDoc._id),
+      email: userDoc.email,
+      fullName: userDoc.name,
+      role: roleName,
+      companyId: userDoc.companyId ? String(userDoc.companyId) : null,
     };
 
     const token = signAuthToken({
@@ -180,7 +161,6 @@ router.post("/login", async (req, res) => {
       role: user.role,
     });
     setAuthCookie(res, token);
-
     res.json({ user, token });
   } catch (err) {
     console.error("Login error:", err);
@@ -190,17 +170,19 @@ router.post("/login", async (req, res) => {
 
 /**
  * POST /api/auth/supabase-exchange
- * Verifies a Supabase OAuth access token, provisions/looks up the local PostgreSQL
- * user (defaulting new OAuth users to CANDIDATE), and issues an ats_token cookie + JWT.
+ * Verifies a Supabase Google OAuth token, provisions/updates the MongoDB user
+ * with the selected role (CANDIDATE or HR), and issues an ats_token cookie + JWT.
  */
 router.post("/supabase-exchange", async (req, res) => {
-  const accessToken =
-    typeof req.body?.accessToken === "string" ? req.body.accessToken.trim() : "";
-
-  if (!accessToken) {
-    res.status(400).json({ error: "Supabase accessToken is required" });
+  const parsed = supabaseExchangeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message ?? "Invalid OAuth exchange payload",
+    });
     return;
   }
+
+  const { accessToken, role: requestedRole } = parsed.data;
 
   if (!env.supabaseUrl || !env.supabasePublishableKey) {
     res.status(500).json({
@@ -225,10 +207,7 @@ router.post("/supabase-exchange", async (req, res) => {
 
     const supaUser = (await supaRes.json()) as {
       email?: string;
-      user_metadata?: {
-        full_name?: string;
-        name?: string;
-      };
+      user_metadata?: { full_name?: string; name?: string };
     };
 
     const email = supaUser.email?.trim().toLowerCase();
@@ -241,98 +220,95 @@ router.post("/supabase-exchange", async (req, res) => {
       supaUser.user_metadata?.full_name ??
       supaUser.user_metadata?.name ??
       email.split("@")[0];
-    const fullName = rawName.trim().slice(0, 160) || "Candidate User";
+    const fullName = rawName.trim().slice(0, 160) || "ATS User";
 
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
+    await ensureBootstrapData();
 
-      const existingRes = await client.query<{
-        id: string;
-        email: string;
-        full_name: string;
-        role: UserRole;
-        company_id: string | null;
-        is_active: boolean;
-      }>(
-        `SELECT u.id, u.email, u.full_name, r.name AS role, u.company_id, u.is_active
-         FROM users u
-         JOIN roles r ON r.id = u.role_id
-         WHERE u.email = $1`,
-        [email]
-      );
+    const targetRole = await Role.findOne({ name: requestedRole }).lean();
+    if (!targetRole) {
+      res.status(500).json({ error: `${requestedRole} role is not configured` });
+      return;
+    }
 
-      let user: AuthenticatedUser;
-      const existing = existingRes.rows[0];
+    let defaultCompanyId = null;
+    if (requestedRole === "HR") {
+      const comp = await Company.findOne({ status: "active" }).sort({ createdAt: 1 }).lean();
+      defaultCompanyId = comp?._id ?? null;
+    }
 
-      if (existing) {
-        if (!existing.is_active) {
-          await client.query("ROLLBACK");
-          res.status(403).json({ error: "Account is deactivated" });
-          return;
-        }
-        user = {
-          id: existing.id,
-          email: existing.email,
-          fullName: existing.full_name,
-          role: existing.role,
-          companyId: existing.company_id,
-        };
-      } else {
-        const roleRes = await client.query<{ id: string }>(
-          "SELECT id FROM roles WHERE name = 'CANDIDATE' LIMIT 1"
-        );
-        const candidateRoleId = roleRes.rows[0]?.id;
-        if (!candidateRoleId) {
-          await client.query("ROLLBACK");
-          res.status(500).json({ error: "CANDIDATE role is not configured" });
-          return;
-        }
+    const existing = await User.findOne({ email })
+      .populate<{ roleId: IRole }>("roleId");
 
-        const randomSecret = crypto.randomBytes(32).toString("hex");
-        const passwordHash = await hashPassword(randomSecret);
-        const inserted = await client.query<{
-          id: string;
-          email: string;
-          full_name: string;
-          company_id: string | null;
-        }>(
-          `INSERT INTO users (role_id, email, password_hash, full_name)
-           VALUES ($1, $2, $3, $4)
-           RETURNING id, email, full_name, company_id`,
-          [candidateRoleId, email, passwordHash, fullName]
-        );
+    let user: AuthenticatedUser;
 
-        const created = inserted.rows[0];
-        await client.query(
-          "INSERT INTO candidate_profiles (user_id) VALUES ($1)",
-          [created.id]
-        );
-
-        user = {
-          id: created.id,
-          email: created.email,
-          fullName: created.full_name,
-          role: "CANDIDATE",
-          companyId: created.company_id,
-        };
+    if (existing) {
+      if (existing.status !== "active") {
+        res.status(403).json({ error: "Account is deactivated" });
+        return;
       }
 
-      await client.query("COMMIT");
+      const currentRole = existing.roleId?.name ?? "CANDIDATE";
+      const effectiveRole: UserRole =
+        currentRole === "ADMIN" ? "ADMIN" : requestedRole;
+      const effectiveCompanyId =
+        effectiveRole === "HR"
+          ? existing.companyId ?? defaultCompanyId
+          : existing.companyId ?? null;
 
-      const token = signAuthToken({
-        sub: user.id,
-        email: user.email,
-        role: user.role,
+      if (currentRole !== "ADMIN" && currentRole !== requestedRole) {
+        existing.set("roleId", targetRole._id);
+        existing.companyId = effectiveCompanyId;
+        await existing.save();
+
+        if (requestedRole === "CANDIDATE") {
+          await CandidateProfile.updateOne(
+            { userId: existing._id },
+            { $setOnInsert: { userId: existing._id } },
+            { upsert: true }
+          );
+        }
+      }
+
+      user = {
+        id: String(existing._id),
+        email: existing.email,
+        fullName: existing.name,
+        role: effectiveRole,
+        companyId: effectiveCompanyId ? String(effectiveCompanyId) : null,
+      };
+    } else {
+      const randomSecret = crypto.randomBytes(32).toString("hex");
+      const passwordHash = await hashPassword(randomSecret);
+
+      const created = await User.create({
+        name: fullName,
+        email,
+        passwordHash,
+        roleId: targetRole._id,
+        companyId: defaultCompanyId,
+        status: "active",
       });
-      setAuthCookie(res, token);
-      res.json({ user, token });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      throw err;
-    } finally {
-      client.release();
+
+      if (requestedRole === "CANDIDATE") {
+        await CandidateProfile.create({ userId: created._id });
+      }
+
+      user = {
+        id: String(created._id),
+        email: created.email,
+        fullName: created.name,
+        role: requestedRole,
+        companyId: created.companyId ? String(created.companyId) : null,
+      };
     }
+
+    const token = signAuthToken({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    });
+    setAuthCookie(res, token);
+    res.json({ user, token });
   } catch (err) {
     console.error("Supabase exchange error:", err);
     res.status(500).json({ error: "Failed to complete Google sign-in" });
@@ -356,7 +332,6 @@ router.get("/me", authenticate, (req, res) => {
 
 /**
  * GET /api/auth/rbac-check/admin
- * Lightweight verification endpoint confirming server-side RBAC enforcement.
  */
 router.get("/rbac-check/admin", authenticate, requireRole(["ADMIN"]), (req, res) => {
   res.json({ ok: true, role: req.user?.role });

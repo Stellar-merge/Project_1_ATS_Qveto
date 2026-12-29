@@ -28,7 +28,10 @@ interface AuthContextValue {
     email: string,
     password: string
   ) => Promise<AuthUser>;
-  exchangeSupabaseToken: (accessToken: string) => Promise<AuthUser>;
+  exchangeSupabaseToken: (
+    accessToken: string,
+    role?: "CANDIDATE" | "HR"
+  ) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -119,37 +122,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const exchangeSupabaseToken = useCallback(async (accessToken: string) => {
-    try {
-      const data = await apiFetch<AuthResponse>("/auth/supabase-exchange", {
-        method: "POST",
-        body: JSON.stringify({ accessToken }),
-      });
-      setStoredToken(data.token);
-      setUser(data.user);
-      return data.user;
-    } catch {
-      // If Express backend is offline, still hydrate the authenticated Supabase user
-      const supabase = createSupabaseBrowserClient();
-      const { data } = await supabase.auth.getUser(accessToken);
-      if (!data.user?.email) {
-        throw new Error("Unable to verify Google account session.");
+  const exchangeSupabaseToken = useCallback(
+    async (accessToken: string, role: "CANDIDATE" | "HR" = "CANDIDATE") => {
+      try {
+        const data = await apiFetch<AuthResponse>("/auth/supabase-exchange", {
+          method: "POST",
+          body: JSON.stringify({ accessToken, role }),
+        });
+        setStoredToken(data.token);
+        setUser(data.user);
+        return data.user;
+      } catch {
+        // If Express backend is offline, still hydrate the authenticated Supabase user
+        const supabase = createSupabaseBrowserClient();
+        const { data } = await supabase.auth.getUser(accessToken);
+        if (!data.user?.email) {
+          throw new Error("Unable to verify Google account session.");
+        }
+        const meta = data.user.user_metadata as
+          | { full_name?: string; name?: string }
+          | undefined;
+        const fallbackUser: AuthUser = {
+          id: data.user.id,
+          email: data.user.email,
+          fullName:
+            meta?.full_name ?? meta?.name ?? data.user.email.split("@")[0],
+          role,
+          companyId: null,
+        };
+        setUser(fallbackUser);
+        return fallbackUser;
       }
-      const meta = data.user.user_metadata as
-        | { full_name?: string; name?: string }
-        | undefined;
-      const fallbackUser: AuthUser = {
-        id: data.user.id,
-        email: data.user.email,
-        fullName:
-          meta?.full_name ?? meta?.name ?? data.user.email.split("@")[0],
-        role: "CANDIDATE",
-        companyId: null,
-      };
-      setUser(fallbackUser);
-      return fallbackUser;
-    }
-  }, []);
+    },
+    []
+  );
 
   const logout = useCallback(async () => {
     try {
@@ -159,7 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const supabase = createSupabaseBrowserClient();
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "global" });
     } catch {
       // Ignore if Supabase env is not set
     }

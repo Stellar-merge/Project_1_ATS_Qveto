@@ -124,12 +124,12 @@ Structured, step-by-step task list derived from [PRDmd](./PRDmd) and an audit of
 ### Task 3.1 — Interview Scheduling & Feedback
 **Role:** Full-Stack Engineer
 - **Backend (`backend/`):**
-  - [ ] Build `POST /api/interviews`, `PATCH /api/interviews/:id` (reschedule/cancel), `GET /api/interviews`, and `POST /api/interviews/:id/feedback`
-  - [ ] Enforce participant/role access so candidates only view their own interviews
+  - [x] Build `POST /api/interviews`, `PATCH /api/interviews/:id` (reschedule/cancel), `GET /api/interviews`, and `POST /api/interviews/:id/feedback`
+  - [x] Enforce participant/role access so candidates only view their own interviews
 - **Frontend (`src/`):**
-  - [ ] Build `/dashboard/interviews` list/calendar view for HR and Candidate participants
-  - [ ] Add schedule/reschedule/cancel modal and interviewer feedback form
-- [ ] **Done when:** HR can schedule/reschedule/cancel interviews, record feedback, and candidates see updates.
+  - [x] Build `/dashboard/interviews` list/calendar view for HR and Candidate participants
+  - [x] Add schedule/reschedule/cancel modal and interviewer feedback form
+- [x] **Done when:** HR can schedule/reschedule/cancel interviews, record feedback, and candidates see updates.
 
 ### Task 3.2 — Email / Notification Service
 **Role:** Backend Integrations Engineer

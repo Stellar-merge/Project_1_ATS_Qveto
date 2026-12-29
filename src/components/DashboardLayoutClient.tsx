@@ -17,7 +17,7 @@ export default function DashboardLayoutClient({
   const pathname = usePathname() ?? "";
   const router = useRouter();
 
-  const resolvedRole = inferRoleFromPath(pathname);
+  const resolvedRole = user?.role ?? inferRoleFromPath(pathname);
   const displayUser = user ?? {
     fullName: resolvedRole === "CANDIDATE" ? "Candidate Demo" : "HR Demo",
     email:
@@ -30,7 +30,7 @@ export default function DashboardLayoutClient({
 
   const handleLogout = async () => {
     await logout();
-    router.replace("/");
+    router.replace("/login");
   };
 
   return (

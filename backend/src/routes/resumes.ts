@@ -3,13 +3,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
+import mongoose from "mongoose";
 import multer from "multer";
-import { z } from "zod";
-import { pool } from "../config/db.js";
+import { connectMongo } from "../config/db.js";
 import { env } from "../config/env.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { analyzeResumeWithGemini } from "../services/atsAnalyzer.js";
 import { extractResumeText, ResumeParseError } from "../utils/resumeParser.js";
+import {
+  Application,
+  CandidateProfile,
+  Job,
+  ResumeMetadata,
+  type IJob,
+} from "../models/index.js";
 
 const router = Router();
 
@@ -39,9 +46,6 @@ const analyzeLimiter = rateLimit({
     error: "Too many ATS analysis requests. Please wait a few minutes and try again.",
   },
 });
-
-const uuidSchema = z.string().uuid("Invalid resume ID");
-
 function getExtension(filename: string): string {
   const idx = filename.lastIndexOf(".");
   return idx === -1 ? "" : filename.slice(idx).toLowerCase();
@@ -97,25 +101,17 @@ async function resolveTargetJobDescription(
     return explicitDescription;
   }
 
-  const jobIdValid = uuidSchema.safeParse(jobId);
-  if (!jobIdValid.success) {
+  if (!jobId || !mongoose.isValidObjectId(jobId)) {
     return "";
   }
 
   try {
-    const jobRes = await pool.query<{
-      description: string;
-      requirements: string[];
-    }>(
-      "SELECT description, requirements FROM jobs WHERE id = $1 AND status = 'published'",
-      [jobIdValid.data]
-    );
-    if (!jobRes.rows[0]) {
+    await connectMongo();
+    const job = await Job.findOne({ _id: jobId, status: "published" }).lean();
+    if (!job) {
       return "";
     }
-    return `${jobRes.rows[0].description}\n${(
-      jobRes.rows[0].requirements ?? []
-    ).join(" ")}`.trim();
+    return `${job.description}\n${(job.requirements ?? []).join(" ")}`.trim();
   } catch (err) {
     console.warn("Could not load job description from DB for ATS analysis:", err);
     return "";
@@ -211,39 +207,28 @@ async function handleResumePipeline(
         .digest("hex");
       const safeOriginalName = sanitizeFilename(file.originalname);
 
-      const insertRes = await pool.query<{
-        id: string;
-        candidate_id: string;
-        original_filename: string;
-        mime_type: string;
-        file_size_bytes: string;
-        checksum_sha256: string;
-        uploaded_at: string;
-      }>(
-        `INSERT INTO resume_metadata (
-           candidate_id, original_filename, storage_key, mime_type, file_size_bytes, checksum_sha256
-         )
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, candidate_id, original_filename, mime_type, file_size_bytes, checksum_sha256, uploaded_at`,
-        [
-          req.user.id,
-          safeOriginalName,
-          storageKey,
-          normalizedMime,
-          file.size,
-          checksum,
-        ]
-      );
+      const profile = await CandidateProfile.findOne({ userId: req.user.id }).lean();
 
-      const row = insertRes.rows[0];
+      const created = await ResumeMetadata.create({
+        userId: req.user.id,
+        candidateId: profile?._id,
+        fileName: safeOriginalName,
+        fileUrl: storageKey,
+        fileType: normalizedMime,
+        fileSize: file.size,
+        checksumSha256: checksum,
+        parsedText: parsed.text || undefined,
+        parsingStatus: "completed",
+      });
+
       savedResume = {
-        id: row.id,
-        candidateId: row.candidate_id,
-        originalFilename: row.original_filename,
-        mimeType: row.mime_type,
-        fileSizeBytes: Number(row.file_size_bytes),
-        checksumSha256: row.checksum_sha256,
-        uploadedAt: row.uploaded_at,
+        id: String(created._id),
+        candidateId: String(created.userId),
+        originalFilename: created.fileName,
+        mimeType: created.fileType,
+        fileSizeBytes: created.fileSize,
+        checksumSha256: created.checksumSha256 ?? checksum,
+        uploadedAt: created.uploadedAt.toISOString(),
       };
     }
 
@@ -308,33 +293,16 @@ router.post(
 
 /**
  * GET /api/resumes/:id/download
- * Private RBAC-protected download:
- * - CANDIDATE: own resumes only
- * - HR: resumes attached to applications for own company's jobs
- * - ADMIN: all resumes
  */
 router.get("/:id/download", authenticate, async (req, res) => {
-  const idParsed = uuidSchema.safeParse(req.params.id);
-  if (!idParsed.success) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
     res.status(400).json({ error: "Invalid resume ID" });
     return;
   }
 
   try {
-    const resumeRes = await pool.query<{
-      id: string;
-      candidate_id: string;
-      original_filename: string;
-      storage_key: string;
-      mime_type: string;
-    }>(
-      `SELECT id, candidate_id, original_filename, storage_key, mime_type
-       FROM resume_metadata
-       WHERE id = $1`,
-      [idParsed.data]
-    );
-
-    const resume = resumeRes.rows[0];
+    await connectMongo();
+    const resume = await ResumeMetadata.findById(req.params.id).lean();
     if (!resume) {
       res.status(404).json({ error: "Resume not found" });
       return;
@@ -346,17 +314,14 @@ router.get("/:id/download", authenticate, async (req, res) => {
     if (user.role === "ADMIN") {
       authorized = true;
     } else if (user.role === "CANDIDATE") {
-      authorized = resume.candidate_id === user.id;
+      authorized = String(resume.userId) === user.id;
     } else if (user.role === "HR" && user.companyId) {
-      const appCheck = await pool.query(
-        `SELECT 1
-         FROM applications a
-         JOIN jobs j ON j.id = a.job_id
-         WHERE a.resume_id = $1 AND j.company_id = $2
-         LIMIT 1`,
-        [resume.id, user.companyId]
+      const apps = await Application.find({ resumeId: resume._id })
+        .populate<{ jobId: IJob }>("jobId")
+        .lean();
+      authorized = apps.some(
+        (a) => a.jobId && String(a.jobId.companyId) === user.companyId
       );
-      authorized = appCheck.rows.length > 0;
     }
 
     if (!authorized) {
@@ -366,7 +331,7 @@ router.get("/:id/download", authenticate, async (req, res) => {
       return;
     }
 
-    const safeStorageKey = path.basename(resume.storage_key);
+    const safeStorageKey = path.basename(resume.fileUrl);
     const filePath = path.join(uploadRoot, safeStorageKey);
     if (!fs.existsSync(filePath)) {
       res.status(404).json({
@@ -375,10 +340,10 @@ router.get("/:id/download", authenticate, async (req, res) => {
       return;
     }
 
-    res.setHeader("Content-Type", resume.mime_type);
+    res.setHeader("Content-Type", resume.fileType);
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${sanitizeFilename(resume.original_filename)}"`
+      `attachment; filename="${sanitizeFilename(resume.fileName)}"`
     );
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.sendFile(filePath);

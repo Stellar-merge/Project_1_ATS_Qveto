@@ -1,6 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
-import { pool } from "../config/db.js";
+import mongoose from "mongoose";
+import { connectMongo } from "../config/db.js";
 import { env } from "../config/env.js";
+import { User, type IRole } from "../models/index.js";
 import type { AuthenticatedUser, UserRole } from "../types/auth.js";
 import { verifyAuthToken } from "../utils/auth.js";
 
@@ -17,9 +19,33 @@ function extractToken(req: Request): string | null {
   return null;
 }
 
+async function resolveUserFromToken(token: string): Promise<AuthenticatedUser | null> {
+  const decoded = verifyAuthToken(token);
+  if (!mongoose.isValidObjectId(decoded.sub)) {
+    return null;
+  }
+
+  await connectMongo();
+  const userDoc = await User.findById(decoded.sub)
+    .populate<{ roleId: IRole }>("roleId")
+    .lean();
+
+  if (!userDoc || userDoc.status !== "active" || !userDoc.roleId) {
+    return null;
+  }
+
+  return {
+    id: String(userDoc._id),
+    email: userDoc.email,
+    fullName: userDoc.name,
+    role: userDoc.roleId.name,
+    companyId: userDoc.companyId ? String(userDoc.companyId) : null,
+  };
+}
+
 /**
  * Verifies the caller's JWT (from Authorization header or httpOnly cookie),
- * checks active status in PostgreSQL, and attaches `req.user`.
+ * checks active status in MongoDB, and attaches `req.user`.
  */
 export async function authenticate(
   req: Request,
@@ -33,35 +59,11 @@ export async function authenticate(
   }
 
   try {
-    const decoded = verifyAuthToken(token);
-    const result = await pool.query<{
-      id: string;
-      email: string;
-      full_name: string;
-      role: UserRole;
-      company_id: string | null;
-      is_active: boolean;
-    }>(
-      `SELECT u.id, u.email, u.full_name, r.name AS role, u.company_id, u.is_active
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-       WHERE u.id = $1`,
-      [decoded.sub]
-    );
-
-    const row = result.rows[0];
-    if (!row || !row.is_active) {
+    const user = await resolveUserFromToken(token);
+    if (!user) {
       res.status(401).json({ error: "Invalid or inactive session" });
       return;
     }
-
-    const user: AuthenticatedUser = {
-      id: row.id,
-      email: row.email,
-      fullName: row.full_name,
-      role: row.role,
-      companyId: row.company_id,
-    };
     req.user = user;
     next();
   } catch {
@@ -85,31 +87,9 @@ export async function optionalAuthenticate(
   }
 
   try {
-    const decoded = verifyAuthToken(token);
-    const result = await pool.query<{
-      id: string;
-      email: string;
-      full_name: string;
-      role: UserRole;
-      company_id: string | null;
-      is_active: boolean;
-    }>(
-      `SELECT u.id, u.email, u.full_name, r.name AS role, u.company_id, u.is_active
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-       WHERE u.id = $1`,
-      [decoded.sub]
-    );
-
-    const row = result.rows[0];
-    if (row && row.is_active) {
-      req.user = {
-        id: row.id,
-        email: row.email,
-        fullName: row.full_name,
-        role: row.role,
-        companyId: row.company_id,
-      };
+    const user = await resolveUserFromToken(token);
+    if (user) {
+      req.user = user;
     }
   } catch {
     // Public routes proceed unauthenticated when token is invalid/expired

@@ -1,11 +1,12 @@
-import { pool } from "../config/db.js";
+import type mongoose from "mongoose";
+import {
+  ApplicationStageHistory,
+  type ApplicationStage,
+  type IRole,
+  type IUser,
+} from "../models/index.js";
 
-export type ApplicationStage =
-  | "Applied"
-  | "Screening"
-  | "Interview"
-  | "Selected"
-  | "Offered";
+export type { ApplicationStage };
 
 export const APPLICATION_STAGES: ApplicationStage[] = [
   "Applied",
@@ -30,18 +31,6 @@ export const ALLOWED_STAGE_TRANSITIONS: Record<
   Offered: [],
 };
 
-export interface StageHistoryRow {
-  id: string;
-  application_id: string;
-  changed_by: string | null;
-  changed_by_name: string | null;
-  changed_by_role: string | null;
-  from_stage: ApplicationStage | null;
-  to_stage: ApplicationStage;
-  notes: string | null;
-  created_at: string;
-}
-
 export interface StageHistoryItem {
   id: string;
   applicationId: string;
@@ -56,45 +45,40 @@ export interface StageHistoryItem {
 
 /** Fetches stage transition history grouped by application ID. */
 export async function fetchStageHistoryByApplicationIds(
-  applicationIds: string[]
+  applicationIds: Array<string | mongoose.Types.ObjectId>
 ): Promise<Map<string, StageHistoryItem[]>> {
   const map = new Map<string, StageHistoryItem[]>();
   if (applicationIds.length === 0) return map;
 
-  const res = await pool.query<StageHistoryRow>(
-    `SELECT
-       h.id,
-       h.application_id,
-       h.changed_by,
-       u.full_name AS changed_by_name,
-       r.name AS changed_by_role,
-       h.from_stage,
-       h.to_stage,
-       h.notes,
-       h.created_at
-     FROM application_stage_history h
-     LEFT JOIN users u ON u.id = h.changed_by
-     LEFT JOIN roles r ON r.id = u.role_id
-     WHERE h.application_id = ANY($1::uuid[])
-     ORDER BY h.created_at ASC`,
-    [applicationIds]
-  );
+  const docs = await ApplicationStageHistory.find({
+    applicationId: { $in: applicationIds },
+  })
+    .populate<{
+      changedBy: (IUser & { roleId?: IRole }) | null;
+    }>({
+      path: "changedBy",
+      populate: { path: "roleId" },
+    })
+    .sort({ createdAt: 1 })
+    .lean();
 
-  for (const row of res.rows) {
+  for (const doc of docs) {
+    const appIdStr = String(doc.applicationId);
+    const actor = doc.changedBy;
     const item: StageHistoryItem = {
-      id: row.id,
-      applicationId: row.application_id,
-      changedBy: row.changed_by,
-      changedByName: row.changed_by_name,
-      changedByRole: row.changed_by_role,
-      fromStage: row.from_stage,
-      toStage: row.to_stage,
-      notes: row.notes,
-      createdAt: row.created_at,
+      id: String(doc._id),
+      applicationId: appIdStr,
+      changedBy: actor ? String(actor._id) : null,
+      changedByName: actor?.name ?? null,
+      changedByRole: actor?.roleId?.name ?? null,
+      fromStage: doc.fromStage ?? null,
+      toStage: doc.toStage,
+      notes: doc.notes ?? null,
+      createdAt: doc.createdAt.toISOString(),
     };
-    const existing = map.get(row.application_id) ?? [];
+    const existing = map.get(appIdStr) ?? [];
     existing.push(item);
-    map.set(row.application_id, existing);
+    map.set(appIdStr, existing);
   }
 
   return map;

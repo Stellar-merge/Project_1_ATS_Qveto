@@ -3,8 +3,20 @@ import fs from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import mongoose from "mongoose";
 import { app } from "../backend/src/app.js";
-import { pool } from "../backend/src/config/db.js";
+import { connectMongo } from "../backend/src/config/db.js";
+import { ensureBootstrapData } from "../backend/src/db/bootstrap.js";
+import {
+  Application,
+  ApplicationStageHistory,
+  CandidateProfile,
+  Company,
+  Job,
+  ResumeMetadata,
+  Role,
+  User,
+} from "../backend/src/models/index.js";
 import { hashPassword } from "../backend/src/utils/auth.js";
 
 let server: Server;
@@ -28,6 +40,9 @@ let createdApplicationId = "";
 const createdUserIds: string[] = [];
 
 before(async () => {
+  await connectMongo();
+  await ensureBootstrapData();
+
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
       const addr = server.address();
@@ -38,67 +53,72 @@ before(async () => {
     });
   });
 
-  // Provision synthetic HR & Admin test users (using Qveto Systems company from seed)
   const pwHash = await hashPassword(testPassword);
-  const companyRes = await pool.query<{ id: string }>(
-    "SELECT id FROM companies WHERE slug = 'qveto-systems' LIMIT 1"
-  );
-  const companyId = companyRes.rows[0]?.id ?? null;
+  const company = await Company.findOne({ slug: "qveto-systems" }).lean();
+  const [hrRole, adminRole] = await Promise.all([
+    Role.findOne({ name: "HR" }).lean(),
+    Role.findOne({ name: "ADMIN" }).lean(),
+  ]);
 
-  const rolesRes = await pool.query<{ id: string; name: string }>(
-    "SELECT id, name FROM roles"
-  );
-  const roleMap = new Map(rolesRes.rows.map((r) => [r.name, r.id]));
+  const hrUser = await User.create({
+    name: "Test HR",
+    email: hrEmail,
+    passwordHash: pwHash,
+    roleId: hrRole!._id,
+    companyId: company!._id,
+    status: "active",
+  });
+  createdUserIds.push(String(hrUser._id));
 
-  const hrInsert = await pool.query<{ id: string }>(
-    `INSERT INTO users (role_id, company_id, email, password_hash, full_name)
-     VALUES ($1, $2, $3, $4, 'Test HR') RETURNING id`,
-    [roleMap.get("HR"), companyId, hrEmail, pwHash]
-  );
-  createdUserIds.push(hrInsert.rows[0].id);
-
-  const adminInsert = await pool.query<{ id: string }>(
-    `INSERT INTO users (role_id, company_id, email, password_hash, full_name)
-     VALUES ($1, $2, $3, $4, 'Test Admin') RETURNING id`,
-    [roleMap.get("ADMIN"), companyId, adminEmail, pwHash]
-  );
-  createdUserIds.push(adminInsert.rows[0].id);
+  const adminUser = await User.create({
+    name: "Test Admin",
+    email: adminEmail,
+    passwordHash: pwHash,
+    roleId: adminRole!._id,
+    companyId: company!._id,
+    status: "active",
+  });
+  createdUserIds.push(String(adminUser._id));
 });
 
 after(async () => {
   try {
     if (createdResumeId) {
-      const rm = await pool.query<{ storage_key: string }>(
-        "SELECT storage_key FROM resume_metadata WHERE id = $1",
-        [createdResumeId]
-      );
-      if (rm.rows[0]?.storage_key) {
+      const rm = await ResumeMetadata.findById(createdResumeId).lean();
+      if (rm?.fileUrl) {
         const filePath = path.resolve(
           process.cwd(),
           "../uploads",
-          path.basename(rm.rows[0].storage_key)
+          path.basename(rm.fileUrl)
         );
         if (fs.existsSync(filePath)) {
           await fs.promises.unlink(filePath);
         }
       }
+      await ResumeMetadata.deleteOne({ _id: createdResumeId });
+    }
+    if (createdApplicationId) {
+      await ApplicationStageHistory.deleteMany({
+        applicationId: createdApplicationId,
+      });
+      await Application.deleteOne({ _id: createdApplicationId });
     }
     if (createdJobId) {
-      await pool.query("DELETE FROM jobs WHERE id = $1", [createdJobId]);
+      await Job.deleteOne({ _id: createdJobId });
     }
     if (createdUserIds.length > 0) {
-      await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [
-        createdUserIds,
-      ]);
+      await CandidateProfile.deleteMany({ userId: { $in: createdUserIds } });
+      await User.deleteMany({ _id: { $in: createdUserIds } });
     }
   } finally {
+    server.closeAllConnections?.();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await pool.end();
+    await mongoose.connection.close(true);
   }
 });
 
-describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => {
-  it("GET /api/health reports connected database", async () => {
+describe("ATS Qveto — Live MongoDB API & RBAC Integration", () => {
+  it("GET /api/health reports connected MongoDB", async () => {
     const res = await fetch(`${baseUrl}/health`);
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -213,18 +233,16 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
         salaryMin: 90000,
         salaryMax: 120000,
         description:
-          "Build and verify TypeScript, PostgreSQL, and Node.js services with automated tests.",
-        requirements: ["TypeScript", "PostgreSQL", "Node.js"],
+          "Build and verify TypeScript, MongoDB, and Node.js services with automated tests.",
+        requirements: ["TypeScript", "MongoDB", "Node.js"],
       }),
     });
     assert.equal(hrCreate.status, 201);
     createdJobId = (await hrCreate.json()).job.id;
 
-    // Draft job is hidden from public
     const publicDraftGet = await fetch(`${baseUrl}/jobs/${createdJobId}`);
     assert.equal(publicDraftGet.status, 404);
 
-    // Publish job
     const publishRes = await fetch(`${baseUrl}/jobs/${createdJobId}/status`, {
       method: "PATCH",
       headers: {
@@ -250,14 +268,13 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
         headline: "Full-Stack TypeScript Engineer",
         location: "Remote",
         yearsExperience: 4,
-        skills: ["TypeScript", "PostgreSQL", "Next.js"],
+        skills: ["TypeScript", "MongoDB", "Next.js"],
         portfolioUrl: "https://example.invalid/portfolio",
         summary: "Building reliable web applications.",
       }),
     });
     assert.equal(putProfile.status, 200);
 
-    // Reject invalid file extension (.exe)
     const badForm = new FormData();
     badForm.append(
       "file",
@@ -271,13 +288,12 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
     });
     assert.equal(badUpload.status, 400);
 
-    // Valid TXT resume upload + analysis
     const goodForm = new FormData();
     goodForm.append(
       "file",
       new Blob(
         [
-          "Experience\nBuilt TypeScript and PostgreSQL APIs improving latency by 40%.\nEducation\nB.S. Computer Science\nSkills\nTypeScript, Node.js",
+          "Experience\nBuilt TypeScript and MongoDB APIs improving latency by 40%.\nEducation\nB.S. Computer Science\nSkills\nTypeScript, Node.js",
         ],
         { type: "text/plain" }
       ),
@@ -295,14 +311,12 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
     createdResumeId = uploadBody.resume.id;
     assert.ok(uploadBody.analysis.overallScore > 0);
 
-    // Owner can download
     const ownerDl = await fetch(
       `${baseUrl}/resumes/${createdResumeId}/download`,
       { headers: { Authorization: `Bearer ${candidateToken}` } }
     );
     assert.equal(ownerDl.status, 200);
 
-    // Another candidate is denied (403)
     const otherDl = await fetch(
       `${baseUrl}/resumes/${createdResumeId}/download`,
       { headers: { Authorization: `Bearer ${otherCandidateToken}` } }
@@ -329,7 +343,6 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
     assert.equal(applyBody.application.stage, "Applied");
     assert.equal(applyBody.application.stageHistory.length, 1);
 
-    // Duplicate application returns 409
     const dupApply = await fetch(`${baseUrl}/applications`, {
       method: "POST",
       headers: {
@@ -340,13 +353,11 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
     });
     assert.equal(dupApply.status, 409);
 
-    // Candidate cannot access HR pipeline
     const candHr = await fetch(`${baseUrl}/hr/applications`, {
       headers: { Authorization: `Bearer ${candidateToken}` },
     });
     assert.equal(candHr.status, 403);
 
-    // Invalid stage jump (Applied -> Offered) is rejected (400)
     const badTransition = await fetch(
       `${baseUrl}/hr/applications/${createdApplicationId}/stage`,
       {
@@ -360,7 +371,6 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
     );
     assert.equal(badTransition.status, 400);
 
-    // Valid transition (Applied -> Screening) succeeds & logs audit trail
     const goodTransition = await fetch(
       `${baseUrl}/hr/applications/${createdApplicationId}/stage`,
       {
@@ -371,7 +381,7 @@ describe("ATS Qveto — Live API & RBAC Integration (Tasks 1.1 – 2.4)", () => 
         },
         body: JSON.stringify({
           stage: "Screening",
-          notes: "Strong TypeScript & PostgreSQL match.",
+          notes: "Strong TypeScript & MongoDB match.",
         }),
       }
     );

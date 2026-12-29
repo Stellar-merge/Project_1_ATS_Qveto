@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { LoadingSpinner } from "@/components/ui";
 
-export default function AuthCompletePage() {
+function AuthCompleteContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { exchangeSupabaseToken } = useAuth();
   const [error, setError] = useState<string | null>(null);
 
@@ -24,9 +25,23 @@ export default function AuthCompletePage() {
           );
         }
 
-        await exchangeSupabaseToken(data.session.access_token);
+        const paramRole = searchParams?.get("role");
+        const storedRole = window.localStorage.getItem("ats_pending_role");
+        const resolvedRole =
+          paramRole === "HR" || storedRole === "HR" ? "HR" : "CANDIDATE";
+        window.localStorage.removeItem("ats_pending_role");
+
+        const signedInUser = await exchangeSupabaseToken(
+          data.session.access_token,
+          resolvedRole
+        );
+
         if (active) {
-          router.replace("/dashboard/candidate");
+          if (signedInUser.role === "HR") {
+            router.replace("/dashboard/hr");
+          } else {
+            router.replace("/dashboard/candidate");
+          }
         }
       } catch (err) {
         if (!active) return;
@@ -40,7 +55,7 @@ export default function AuthCompletePage() {
     return () => {
       active = false;
     };
-  }, [exchangeSupabaseToken, router]);
+  }, [exchangeSupabaseToken, router, searchParams]);
 
   if (error) {
     return (
@@ -63,5 +78,19 @@ export default function AuthCompletePage() {
     <div className="min-h-screen bg-[#111317] flex items-center justify-center">
       <LoadingSpinner size="lg" label="Completing Google sign-in..." centered />
     </div>
+  );
+}
+
+export default function AuthCompletePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#111317] flex items-center justify-center">
+          <LoadingSpinner size="lg" label="Completing Google sign-in..." centered />
+        </div>
+      }
+    >
+      <AuthCompleteContent />
+    </Suspense>
   );
 }

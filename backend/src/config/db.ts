@@ -1,31 +1,39 @@
-import { Pool } from "pg";
+import mongoose from "mongoose";
 import { env } from "./env.js";
 
-/** Shared PostgreSQL connection pool. */
-export const pool = new Pool(
-  env.databaseUrl
-    ? { connectionString: env.databaseUrl }
-    : {
-        host: env.pgHost,
-        port: env.pgPort,
-        user: env.pgUser,
-        password: env.pgPassword,
-        database: env.pgDatabase,
-      }
-);
+let connectPromise: Promise<typeof mongoose> | null = null;
 
-/** Executes a lightweight query to verify database reachability. */
+/** Connects to MongoDB via Mongoose using a shared singleton connection. */
+export async function connectMongo(): Promise<typeof mongoose> {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose;
+  }
+
+  if (!connectPromise) {
+    connectPromise = mongoose
+      .connect(env.mongodbUri)
+      .catch((err) => {
+        connectPromise = null;
+        throw err;
+      });
+  }
+
+  return connectPromise;
+}
+
+/** Verifies MongoDB reachability for /api/health. */
 export async function checkDatabaseConnection(): Promise<{
   connected: boolean;
   error?: string;
 }> {
   try {
-    await pool.query("SELECT 1");
+    await connectMongo();
+    await mongoose.connection.db?.admin().ping();
     return { connected: true };
   } catch (err) {
     return {
       connected: false,
-      error: err instanceof Error ? err.message : "Unknown database error",
+      error: err instanceof Error ? err.message : "Unknown MongoDB error",
     };
   }
 }

@@ -1,15 +1,16 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { z } from "zod";
-import { pool } from "../config/db.js";
+import { connectMongo } from "../config/db.js";
 import {
   authenticate,
   optionalAuthenticate,
   requireRole,
 } from "../middleware/auth.js";
+import { Company, Job, type ICompany, type IJob } from "../models/index.js";
 
 const router = Router();
 
-const uuidSchema = z.string().uuid("Invalid job ID");
 const employmentTypeEnum = z.enum([
   "FULL_TIME",
   "PART_TIME",
@@ -18,9 +19,29 @@ const employmentTypeEnum = z.enum([
 ]);
 const jobStatusEnum = z.enum(["draft", "published", "closed", "archived"]);
 
+const TO_MONGO_EMP_TYPE: Record<
+  z.infer<typeof employmentTypeEnum>,
+  IJob["employmentType"]
+> = {
+  FULL_TIME: "full-time",
+  PART_TIME: "part-time",
+  CONTRACT: "contract",
+  INTERNSHIP: "internship",
+};
+
+const FROM_MONGO_EMP_TYPE: Record<
+  IJob["employmentType"],
+  z.infer<typeof employmentTypeEnum>
+> = {
+  "full-time": "FULL_TIME",
+  "part-time": "PART_TIME",
+  contract: "CONTRACT",
+  internship: "INTERNSHIP",
+};
+
 const createJobSchema = z
   .object({
-    companyId: z.string().uuid("Invalid company ID").optional(),
+    companyId: z.string().optional(),
     title: z.string().trim().min(3, "Title must be at least 3 characters").max(200),
     department: z.string().trim().max(120).optional().nullable(),
     location: z.string().trim().max(160).optional().nullable(),
@@ -80,57 +101,37 @@ const ALLOWED_STATUS_TRANSITIONS: Record<string, string[]> = {
   archived: ["archived"],
 };
 
-interface JobRow {
-  id: string;
-  company_id: string;
-  company_name: string;
-  company_slug: string;
-  created_by: string;
-  title: string;
-  department: string | null;
-  location: string | null;
-  employment_type: string;
-  status: string;
-  salary_min: number | null;
-  salary_max: number | null;
-  currency: string;
-  description: string;
-  requirements: string[];
-  published_at: string | null;
-  closed_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
+function formatJob(job: Omit<IJob, "companyId"> & { companyId: ICompany | mongoose.Types.ObjectId }) {
+  const company =
+    job.companyId && typeof job.companyId === "object" && "name" in job.companyId
+      ? (job.companyId as ICompany)
+      : null;
 
-function formatJob(row: JobRow) {
   return {
-    id: row.id,
-    companyId: row.company_id,
-    companyName: row.company_name,
-    companySlug: row.company_slug,
-    createdBy: row.created_by,
-    title: row.title,
-    department: row.department,
-    location: row.location,
-    employmentType: row.employment_type,
-    status: row.status,
-    salaryMin: row.salary_min,
-    salaryMax: row.salary_max,
-    currency: row.currency,
-    description: row.description,
-    requirements: row.requirements,
-    publishedAt: row.published_at,
-    closedAt: row.closed_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    id: String(job._id),
+    companyId: company ? String(company._id) : String(job.companyId),
+    companyName: company?.name ?? "Qveto Systems Inc.",
+    companySlug: company?.slug ?? "qveto-systems",
+    createdBy: String(job.createdBy),
+    title: job.title,
+    department: job.department ?? null,
+    location: job.location ?? null,
+    employmentType: FROM_MONGO_EMP_TYPE[job.employmentType] ?? "FULL_TIME",
+    status: job.status,
+    salaryMin: job.salaryMin ?? null,
+    salaryMax: job.salaryMax ?? null,
+    currency: job.currency ?? "USD",
+    description: job.description,
+    requirements: job.requirements ?? [],
+    publishedAt: job.publishedAt ? job.publishedAt.toISOString() : null,
+    closedAt: job.closedAt ? job.closedAt.toISOString() : null,
+    createdAt: job.createdAt.toISOString(),
+    updatedAt: job.updatedAt.toISOString(),
   };
 }
 
 /**
  * GET /api/jobs
- * Public/Candidate: returns published jobs only.
- * HR: returns own company jobs (all statuses) + published jobs (or own company only when scope=manage).
- * Admin: returns all jobs across all statuses.
  */
 router.get("/", optionalAuthenticate, async (req, res) => {
   const search =
@@ -153,108 +154,85 @@ router.get("/", optionalAuthenticate, async (req, res) => {
     50,
     Math.max(1, Number.parseInt(String(req.query.limit ?? "10"), 10) || 10)
   );
-  const offset = (page - 1) * limit;
+  const skip = (page - 1) * limit;
 
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-
-  const pushParam = (val: unknown) => {
-    params.push(val);
-    return `$${params.length}`;
-  };
-
+  const filter: Record<string, unknown> = {};
   const role = req.user?.role;
+
   if (role === "ADMIN") {
     if (requestedStatus && jobStatusEnum.safeParse(requestedStatus).success) {
-      conditions.push(`j.status = ${pushParam(requestedStatus)}`);
+      filter.status = requestedStatus;
     }
   } else if (role === "HR") {
     if (scope === "manage") {
       if (!req.user?.companyId) {
-        res.json({
-          jobs: [],
-          pagination: { page, limit, total: 0, totalPages: 0 },
-        });
+        res.json({ jobs: [], pagination: { page, limit, total: 0, totalPages: 0 } });
         return;
       }
-      conditions.push(`j.company_id = ${pushParam(req.user.companyId)}`);
+      filter.companyId = req.user.companyId;
       if (requestedStatus && jobStatusEnum.safeParse(requestedStatus).success) {
-        conditions.push(`j.status = ${pushParam(requestedStatus)}`);
+        filter.status = requestedStatus;
       }
     } else if (requestedStatus && jobStatusEnum.safeParse(requestedStatus).success) {
       if (requestedStatus === "published") {
-        conditions.push(`j.status = 'published'`);
+        filter.status = "published";
       } else if (req.user?.companyId) {
-        conditions.push(
-          `(j.company_id = ${pushParam(req.user.companyId)} AND j.status = ${pushParam(requestedStatus)})`
-        );
+        filter.companyId = req.user.companyId;
+        filter.status = requestedStatus;
       } else {
-        conditions.push("1 = 0");
+        filter._id = null;
       }
     } else if (req.user?.companyId) {
-      conditions.push(
-        `(j.status = 'published' OR j.company_id = ${pushParam(req.user.companyId)})`
-      );
+      filter.$or = [{ status: "published" }, { companyId: req.user.companyId }];
     } else {
-      conditions.push(`j.status = 'published'`);
+      filter.status = "published";
     }
   } else {
-    // Public or CANDIDATE
-    conditions.push(`j.status = 'published'`);
+    filter.status = "published";
   }
 
   if (search) {
-    const p = pushParam(`%${search}%`);
-    conditions.push(
-      `(j.title ILIKE ${p} OR j.description ILIKE ${p} OR COALESCE(j.department, '') ILIKE ${p} OR COALESCE(j.location, '') ILIKE ${p} OR c.name ILIKE ${p})`
-    );
+    const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const searchCond = [
+      { title: regex },
+      { description: regex },
+      { department: regex },
+      { location: regex },
+    ];
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, { $or: searchCond }];
+      delete filter.$or;
+    } else {
+      filter.$or = searchCond;
+    }
   }
 
-  if (employmentType && employmentTypeEnum.safeParse(employmentType).success) {
-    conditions.push(`j.employment_type = ${pushParam(employmentType)}`);
+  const parsedEmp = employmentTypeEnum.safeParse(employmentType);
+  if (employmentType && parsedEmp.success) {
+    filter.employmentType = TO_MONGO_EMP_TYPE[parsedEmp.data];
   }
 
   if (location) {
-    conditions.push(`j.location ILIKE ${pushParam(`%${location}%`)}`);
+    filter.location = new RegExp(location.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   }
 
   if (department) {
-    conditions.push(`j.department ILIKE ${pushParam(`%${department}%`)}`);
+    filter.department = new RegExp(department.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   }
 
-  const whereClause =
-    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
   try {
-    const countQuery = `
-      SELECT COUNT(*)::int AS total
-      FROM jobs j
-      JOIN companies c ON c.id = j.company_id
-      ${whereClause}
-    `;
-    const countResult = await pool.query<{ total: number }>(countQuery, params);
-    const total = countResult.rows[0]?.total ?? 0;
-
-    const listParams = [...params, limit, offset];
-    const limitParam = `$${listParams.length - 1}`;
-    const offsetParam = `$${listParams.length}`;
-
-    const listQuery = `
-      SELECT
-        j.*,
-        c.name AS company_name,
-        c.slug AS company_slug
-      FROM jobs j
-      JOIN companies c ON c.id = j.company_id
-      ${whereClause}
-      ORDER BY COALESCE(j.published_at, j.created_at) DESC
-      LIMIT ${limitParam} OFFSET ${offsetParam}
-    `;
-
-    const listResult = await pool.query<JobRow>(listQuery, listParams);
+    await connectMongo();
+    const [total, docs] = await Promise.all([
+      Job.countDocuments(filter),
+      Job.find(filter)
+        .populate<{ companyId: ICompany }>("companyId")
+        .sort({ publishedAt: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+    ]);
 
     res.json({
-      jobs: listResult.rows.map(formatJob),
+      jobs: docs.map((d) => formatJob(d)),
       pagination: {
         page,
         limit,
@@ -272,22 +250,16 @@ router.get("/", optionalAuthenticate, async (req, res) => {
  * GET /api/jobs/:id
  */
 router.get("/:id", optionalAuthenticate, async (req, res) => {
-  const idParsed = uuidSchema.safeParse(req.params.id);
-  if (!idParsed.success) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
     res.status(400).json({ error: "Invalid job ID" });
     return;
   }
 
   try {
-    const result = await pool.query<JobRow>(
-      `SELECT j.*, c.name AS company_name, c.slug AS company_slug
-       FROM jobs j
-       JOIN companies c ON c.id = j.company_id
-       WHERE j.id = $1`,
-      [idParsed.data]
+    await connectMongo();
+    const job = await Job.findById(req.params.id).populate<{ companyId: ICompany }>(
+      "companyId"
     );
-
-    const job = result.rows[0];
     if (!job) {
       res.status(404).json({ error: "Job not found" });
       return;
@@ -296,7 +268,8 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     if (job.status !== "published") {
       const role = req.user?.role;
       const isAdmin = role === "ADMIN";
-      const isOwnerHr = role === "HR" && req.user?.companyId === job.company_id;
+      const isOwnerHr =
+        role === "HR" && req.user?.companyId === String(job.companyId?._id ?? job.companyId);
 
       if (!isAdmin && !isOwnerHr) {
         res.status(role === "HR" ? 403 : 404).json({
@@ -318,7 +291,6 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
 
 /**
  * POST /api/jobs
- * HR (own company) or ADMIN only.
  */
 router.post("/", authenticate, requireRole(["HR", "ADMIN"]), async (req, res) => {
   const parsed = createJobSchema.safeParse(req.body);
@@ -346,60 +318,45 @@ router.post("/", authenticate, requireRole(["HR", "ADMIN"]), async (req, res) =>
     return;
   }
 
-  if (!targetCompanyId) {
-    res.status(400).json({
-      error: "A valid companyId is required to create a job",
-    });
-    return;
-  }
-
   try {
-    const companyCheck = await pool.query(
-      "SELECT id FROM companies WHERE id = $1",
-      [targetCompanyId]
-    );
-    if (companyCheck.rows.length === 0) {
+    await connectMongo();
+    if (!targetCompanyId || !mongoose.isValidObjectId(targetCompanyId)) {
+      const defaultCompany = await Company.findOne({ status: "active" })
+        .sort({ createdAt: 1 })
+        .lean();
+      if (!defaultCompany) {
+        res.status(400).json({ error: "A valid companyId is required to create a job" });
+        return;
+      }
+      targetCompanyId = String(defaultCompany._id);
+    }
+
+    const company = await Company.findById(targetCompanyId).lean();
+    if (!company) {
       res.status(404).json({ error: "Company not found" });
       return;
     }
 
-    const publishedAt = data.status === "published" ? new Date().toISOString() : null;
+    const created = await Job.create({
+      companyId: targetCompanyId,
+      createdBy: user.id,
+      title: data.title,
+      department: data.department ?? undefined,
+      location: data.location ?? "Remote",
+      employmentType: TO_MONGO_EMP_TYPE[data.employmentType],
+      status: data.status,
+      salaryMin: data.salaryMin ?? undefined,
+      salaryMax: data.salaryMax ?? undefined,
+      currency: data.currency,
+      description: data.description,
+      requirements: data.requirements,
+      publishedAt: data.status === "published" ? new Date() : null,
+    });
 
-    const insertResult = await pool.query<{ id: string }>(
-      `INSERT INTO jobs (
-        company_id, created_by, title, department, location,
-        employment_type, status, salary_min, salary_max, currency,
-        description, requirements, published_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-      RETURNING id`,
-      [
-        targetCompanyId,
-        user.id,
-        data.title,
-        data.department ?? null,
-        data.location ?? null,
-        data.employmentType,
-        data.status,
-        data.salaryMin ?? null,
-        data.salaryMax ?? null,
-        data.currency,
-        data.description,
-        data.requirements,
-        publishedAt,
-      ]
+    const populated = await Job.findById(created._id).populate<{ companyId: ICompany }>(
+      "companyId"
     );
-
-    const createdId = insertResult.rows[0].id;
-    const jobResult = await pool.query<JobRow>(
-      `SELECT j.*, c.name AS company_name, c.slug AS company_slug
-       FROM jobs j
-       JOIN companies c ON c.id = j.company_id
-       WHERE j.id = $1`,
-      [createdId]
-    );
-
-    res.status(201).json({ job: formatJob(jobResult.rows[0]) });
+    res.status(201).json({ job: formatJob(populated!) });
   } catch (err) {
     console.error("Create job error:", err);
     res.status(500).json({ error: "Failed to create job" });
@@ -408,11 +365,9 @@ router.post("/", authenticate, requireRole(["HR", "ADMIN"]), async (req, res) =>
 
 /**
  * PATCH /api/jobs/:id
- * HR (own company) or ADMIN only.
  */
 router.patch("/:id", authenticate, requireRole(["HR", "ADMIN"]), async (req, res) => {
-  const idParsed = uuidSchema.safeParse(req.params.id);
-  if (!idParsed.success) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
     res.status(400).json({ error: "Invalid job ID" });
     return;
   }
@@ -426,14 +381,8 @@ router.patch("/:id", authenticate, requireRole(["HR", "ADMIN"]), async (req, res
   }
 
   try {
-    const existingRes = await pool.query<JobRow>(
-      `SELECT j.*, c.name AS company_name, c.slug AS company_slug
-       FROM jobs j
-       JOIN companies c ON c.id = j.company_id
-       WHERE j.id = $1`,
-      [idParsed.data]
-    );
-    const existing = existingRes.rows[0];
+    await connectMongo();
+    const existing = await Job.findById(req.params.id);
     if (!existing) {
       res.status(404).json({ error: "Job not found" });
       return;
@@ -441,7 +390,7 @@ router.patch("/:id", authenticate, requireRole(["HR", "ADMIN"]), async (req, res
 
     if (
       req.user!.role === "HR" &&
-      existing.company_id !== req.user!.companyId
+      String(existing.companyId) !== req.user!.companyId
     ) {
       res.status(403).json({
         error: "Forbidden: cannot edit jobs belonging to another company",
@@ -451,57 +400,39 @@ router.patch("/:id", authenticate, requireRole(["HR", "ADMIN"]), async (req, res
 
     const updates = parsed.data;
     const effectiveMin =
-      updates.salaryMin !== undefined ? updates.salaryMin : existing.salary_min;
+      updates.salaryMin !== undefined ? updates.salaryMin : existing.salaryMin;
     const effectiveMax =
-      updates.salaryMax !== undefined ? updates.salaryMax : existing.salary_max;
+      updates.salaryMax !== undefined ? updates.salaryMax : existing.salaryMax;
 
-    if (
-      effectiveMin != null &&
-      effectiveMax != null &&
-      effectiveMax < effectiveMin
-    ) {
+    if (effectiveMin != null && effectiveMax != null && effectiveMax < effectiveMin) {
       res.status(400).json({
         error: "salaryMax must be greater than or equal to salaryMin",
       });
       return;
     }
 
-    const setClauses: string[] = [];
-    const values: unknown[] = [];
-    const addUpdate = (column: string, value: unknown) => {
-      values.push(value);
-      setClauses.push(`${column} = $${values.length}`);
-    };
-
-    if (updates.title !== undefined) addUpdate("title", updates.title);
-    if (updates.department !== undefined) addUpdate("department", updates.department);
-    if (updates.location !== undefined) addUpdate("location", updates.location);
+    if (updates.title !== undefined) existing.title = updates.title;
+    if (updates.department !== undefined)
+      existing.department = updates.department ?? undefined;
+    if (updates.location !== undefined)
+      existing.location = updates.location ?? "Remote";
     if (updates.employmentType !== undefined)
-      addUpdate("employment_type", updates.employmentType);
-    if (updates.salaryMin !== undefined) addUpdate("salary_min", updates.salaryMin);
-    if (updates.salaryMax !== undefined) addUpdate("salary_max", updates.salaryMax);
-    if (updates.currency !== undefined) addUpdate("currency", updates.currency);
-    if (updates.description !== undefined) addUpdate("description", updates.description);
+      existing.employmentType = TO_MONGO_EMP_TYPE[updates.employmentType];
+    if (updates.salaryMin !== undefined)
+      existing.salaryMin = updates.salaryMin ?? undefined;
+    if (updates.salaryMax !== undefined)
+      existing.salaryMax = updates.salaryMax ?? undefined;
+    if (updates.currency !== undefined) existing.currency = updates.currency;
+    if (updates.description !== undefined)
+      existing.description = updates.description;
     if (updates.requirements !== undefined)
-      addUpdate("requirements", updates.requirements);
+      existing.requirements = updates.requirements;
 
-    setClauses.push("updated_at = NOW()");
-    values.push(idParsed.data);
-
-    await pool.query(
-      `UPDATE jobs SET ${setClauses.join(", ")} WHERE id = $${values.length}`,
-      values
+    await existing.save();
+    const populated = await Job.findById(existing._id).populate<{ companyId: ICompany }>(
+      "companyId"
     );
-
-    const updatedRes = await pool.query<JobRow>(
-      `SELECT j.*, c.name AS company_name, c.slug AS company_slug
-       FROM jobs j
-       JOIN companies c ON c.id = j.company_id
-       WHERE j.id = $1`,
-      [idParsed.data]
-    );
-
-    res.json({ job: formatJob(updatedRes.rows[0]) });
+    res.json({ job: formatJob(populated!) });
   } catch (err) {
     console.error("Update job error:", err);
     res.status(500).json({ error: "Failed to update job" });
@@ -510,15 +441,13 @@ router.patch("/:id", authenticate, requireRole(["HR", "ADMIN"]), async (req, res
 
 /**
  * PATCH /api/jobs/:id/status
- * Transitions job status: draft -> published -> closed -> archived.
  */
 router.patch(
   "/:id/status",
   authenticate,
   requireRole(["HR", "ADMIN"]),
   async (req, res) => {
-    const idParsed = uuidSchema.safeParse(req.params.id);
-    if (!idParsed.success) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
       res.status(400).json({ error: "Invalid job ID" });
       return;
     }
@@ -534,14 +463,8 @@ router.patch(
     const nextStatus = parsed.data.status;
 
     try {
-      const existingRes = await pool.query<JobRow>(
-        `SELECT j.*, c.name AS company_name, c.slug AS company_slug
-         FROM jobs j
-         JOIN companies c ON c.id = j.company_id
-         WHERE j.id = $1`,
-        [idParsed.data]
-      );
-      const existing = existingRes.rows[0];
+      await connectMongo();
+      const existing = await Job.findById(req.params.id);
       if (!existing) {
         res.status(404).json({ error: "Job not found" });
         return;
@@ -549,7 +472,7 @@ router.patch(
 
       if (
         req.user!.role === "HR" &&
-        existing.company_id !== req.user!.companyId
+        String(existing.companyId) !== req.user!.companyId
       ) {
         res.status(403).json({
           error: "Forbidden: cannot change status of another company's job",
@@ -565,33 +488,21 @@ router.patch(
         return;
       }
 
-      const publishedAt =
-        nextStatus === "published" && !existing.published_at
-          ? new Date().toISOString()
-          : existing.published_at;
-      const closedAt =
-        nextStatus === "closed"
-          ? new Date().toISOString()
-          : nextStatus === "published"
-          ? null
-          : existing.closed_at;
+      if (nextStatus === "published" && !existing.publishedAt) {
+        existing.publishedAt = new Date();
+      }
+      if (nextStatus === "closed") {
+        existing.closedAt = new Date();
+      } else if (nextStatus === "published") {
+        existing.closedAt = null;
+      }
+      existing.status = nextStatus;
 
-      await pool.query(
-        `UPDATE jobs
-         SET status = $1, published_at = $2, closed_at = $3, updated_at = NOW()
-         WHERE id = $4`,
-        [nextStatus, publishedAt, closedAt, idParsed.data]
+      await existing.save();
+      const populated = await Job.findById(existing._id).populate<{ companyId: ICompany }>(
+        "companyId"
       );
-
-      const updatedRes = await pool.query<JobRow>(
-        `SELECT j.*, c.name AS company_name, c.slug AS company_slug
-         FROM jobs j
-         JOIN companies c ON c.id = j.company_id
-         WHERE j.id = $1`,
-        [idParsed.data]
-      );
-
-      res.json({ job: formatJob(updatedRes.rows[0]) });
+      res.json({ job: formatJob(populated!) });
     } catch (err) {
       console.error("Update job status error:", err);
       res.status(500).json({ error: "Failed to update job status" });

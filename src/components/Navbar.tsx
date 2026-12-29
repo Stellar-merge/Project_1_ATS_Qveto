@@ -2,7 +2,16 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Menu, ShieldCheck, UserRound, Users, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  ChevronDown,
+  LogOut,
+  Menu,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 
 const ROLE_OPTIONS = [
   {
@@ -15,17 +24,14 @@ const ROLE_OPTIONS = [
     href: "/dashboard/hr",
     icon: Users,
   },
-  {
-    label: "Admin",
-    href: "/dashboard/admin",
-    icon: ShieldCheck,
-  },
 ] as const;
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const { user, isLoading, logout } = useAuth();
+  const router = useRouter();
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -39,6 +45,12 @@ export default function Navbar() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  const handleLogout = async () => {
+    await logout();
+    setMobileMenuOpen(false);
+    router.push("/login");
+  };
 
   return (
     <header className="static w-full bg-[#111317] border-b border-white/6">
@@ -129,9 +141,8 @@ export default function Navbar() {
               About Us
             </Link>
 
-            {/* Right Section: Role Dropdown + Sign In & Sign Up */}
+            {/* Right Section: Role Dropdown + Auth */}
             <div className="flex items-center gap-3 pl-2">
-              {/* Role Selector Dropdown */}
               <div className="relative" ref={dropdownRef}>
                 <button
                   type="button"
@@ -155,10 +166,16 @@ export default function Navbar() {
                   >
                     {ROLE_OPTIONS.map((option) => {
                       const Icon = option.icon;
+                      const targetHref =
+                        !isLoading && user
+                          ? option.href
+                          : option.label === "HR"
+                          ? "/login?role=HR"
+                          : "/login?role=CANDIDATE";
                       return (
                         <Link
                           key={option.label}
-                          href={option.href}
+                          href={targetHref}
                           role="menuitem"
                           onClick={() => setRoleMenuOpen(false)}
                           className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-200 hover:bg-[#05d686]/10 hover:text-[#05d686] transition-colors"
@@ -172,35 +189,65 @@ export default function Navbar() {
                 )}
               </div>
 
-              <Link
-                href="/login"
-                className="rounded-xl border border-white/10 bg-[#181a20] hover:border-white/25 px-4 py-2 text-[13px] font-medium text-slate-200 hover:text-white transition-colors"
-              >
-                Sign In
-              </Link>
-              <Link
-                href="/signup"
-                className="bg-[#05d686] hover:bg-[#04be77] text-[#0d1410] font-semibold px-4 py-2 rounded-xl text-[13px] transition-all shadow-[0_0_20px_rgba(5,214,134,0.2)] hover:shadow-[0_0_25px_rgba(5,214,134,0.35)] active:scale-95"
-              >
-                Sign Up
-              </Link>
+              {!isLoading && user ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#05d686]/10 text-[#05d686] border border-[#05d686]/25">
+                    {user.fullName.split(" ")[0]} · {user.role}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 text-[13px] font-medium text-rose-300 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Logout</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className="rounded-xl border border-white/10 bg-[#181a20] hover:border-white/25 px-4 py-2 text-[13px] font-medium text-slate-200 hover:text-white transition-colors"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/signup"
+                    className="bg-[#05d686] hover:bg-[#04be77] text-[#0d1410] font-semibold px-4 py-2 rounded-xl text-[13px] transition-all shadow-[0_0_20px_rgba(5,214,134,0.2)] hover:shadow-[0_0_25px_rgba(5,214,134,0.35)] active:scale-95"
+                  >
+                    Sign Up
+                  </Link>
+                </>
+              )}
             </div>
           </nav>
 
           {/* Mobile menu button */}
           <div className="flex sm:hidden items-center gap-2">
-            <Link
-              href="/login"
-              className="border border-white/15 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/signup"
-              className="bg-[#05d686] text-[#0d1410] text-xs font-semibold px-3 py-2 rounded-lg"
-            >
-              Sign Up
-            </Link>
+            {!isLoading && user ? (
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer"
+              >
+                Logout
+              </button>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="border border-white/15 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/signup"
+                  className="bg-[#05d686] text-[#0d1410] text-xs font-semibold px-3 py-2 rounded-lg"
+                >
+                  Sign Up
+                </Link>
+              </>
+            )}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 text-slate-300 hover:text-white focus:outline-none"
@@ -245,16 +292,24 @@ export default function Navbar() {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 pb-1">
               Portals
             </p>
-            {ROLE_OPTIONS.map((option) => (
-              <Link
-                key={option.label}
-                href={option.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="block py-2 text-slate-300 hover:text-[#05d686]"
-              >
-                {option.label}
-              </Link>
-            ))}
+            {ROLE_OPTIONS.map((option) => {
+              const targetHref =
+                !isLoading && user
+                  ? option.href
+                  : option.label === "HR"
+                  ? "/login?role=HR"
+                  : "/login?role=CANDIDATE";
+              return (
+                <Link
+                  key={option.label}
+                  href={targetHref}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block py-2 text-slate-300 hover:text-[#05d686]"
+                >
+                  {option.label}
+                </Link>
+              );
+            })}
           </div>
         </div>
       )}
