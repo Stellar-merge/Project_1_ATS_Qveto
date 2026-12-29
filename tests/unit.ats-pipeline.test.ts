@@ -4,7 +4,6 @@ import { after, before, describe, it } from "node:test";
 import zlib from "node:zlib";
 import { app } from "../backend/src/app.js";
 import { env } from "../backend/src/config/env.js";
-import { pool } from "../backend/src/config/db.js";
 import {
   analyzeResumeWithGemini,
   atsLlmOutputSchema,
@@ -150,8 +149,8 @@ describe("ATS Pipeline — Extraction, LLM Schema & Public Analyze Route", () =>
   });
 
   after(async () => {
+    server.closeAllConnections?.();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await pool.end();
   });
 
   it("extracts text from TXT, PDF, and DOCX buffers and detects scanned/corrupted PDFs", async () => {

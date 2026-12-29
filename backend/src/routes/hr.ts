@@ -1,16 +1,28 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { z } from "zod";
-import { pool } from "../config/db.js";
+import { connectMongo } from "../config/db.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
+import {
+  Application,
+  ApplicationStageHistory,
+  CandidateProfile,
+  Job,
+  type ApplicationStage,
+  type ICandidateProfile,
+  type ICompany,
+  type IJob,
+  type IResumeMetadata,
+  type IUser,
+} from "../models/index.js";
 import {
   ALLOWED_STAGE_TRANSITIONS,
   fetchStageHistoryByApplicationIds,
-  type ApplicationStage,
+  type StageHistoryItem,
 } from "../utils/pipeline.js";
 
 const router = Router();
 
-const uuidSchema = z.string().uuid("Invalid application ID");
 const stageEnum = z.enum([
   "Applied",
   "Screening",
@@ -24,57 +36,53 @@ const transitionStageSchema = z.object({
   notes: z.string().trim().max(1000, "Notes are too long").optional().nullable(),
 });
 
-interface HrApplicationRow {
-  id: string;
-  job_id: string;
-  job_title: string;
-  company_id: string;
-  company_name: string;
-  candidate_id: string;
-  candidate_name: string;
-  candidate_email: string;
-  candidate_headline: string | null;
-  candidate_location: string | null;
-  candidate_years_experience: number | null;
-  candidate_skills: string[] | null;
-  resume_id: string | null;
-  resume_filename: string | null;
-  stage: ApplicationStage;
-  cover_note: string | null;
-  applied_at: string;
-  updated_at: string;
-}
+const STAGE_TO_STATUS = {
+  Applied: "submitted",
+  Screening: "under_review",
+  Interview: "shortlisted",
+  Selected: "shortlisted",
+  Offered: "hired",
+} as const;
 
 function formatHrApplication(
-  row: HrApplicationRow,
-  stageHistory: ReturnType<typeof Array.prototype.slice>
+  app: {
+    _id: unknown;
+    jobId: IJob & { companyId: ICompany };
+    userId: IUser;
+    resumeId: IResumeMetadata | null;
+    stage: ApplicationStage;
+    coverLetter?: string;
+    appliedAt: Date;
+    updatedAt: Date;
+  },
+  profile: ICandidateProfile | undefined,
+  stageHistory: StageHistoryItem[]
 ) {
   return {
-    id: row.id,
-    jobId: row.job_id,
-    jobTitle: row.job_title,
-    companyId: row.company_id,
-    companyName: row.company_name,
-    candidateId: row.candidate_id,
-    candidateName: row.candidate_name,
-    candidateEmail: row.candidate_email,
-    candidateHeadline: row.candidate_headline ?? "",
-    candidateLocation: row.candidate_location ?? "",
-    candidateYearsExperience: row.candidate_years_experience ?? 0,
-    candidateSkills: row.candidate_skills ?? [],
-    resumeId: row.resume_id,
-    resumeFilename: row.resume_filename,
-    stage: row.stage,
-    coverNote: row.cover_note,
-    appliedAt: row.applied_at,
-    updatedAt: row.updated_at,
+    id: String(app._id),
+    jobId: String(app.jobId._id),
+    jobTitle: app.jobId.title,
+    companyId: String(app.jobId.companyId?._id ?? app.jobId.companyId),
+    companyName: app.jobId.companyId?.name ?? "Qveto Systems Inc.",
+    candidateId: String(app.userId._id),
+    candidateName: app.userId.name,
+    candidateEmail: app.userId.email,
+    candidateHeadline: profile?.headline ?? "",
+    candidateLocation: profile?.location ?? "",
+    candidateYearsExperience: profile?.experienceYears ?? 0,
+    candidateSkills: profile?.skills ?? [],
+    resumeId: app.resumeId ? String(app.resumeId._id) : null,
+    resumeFilename: app.resumeId?.fileName ?? null,
+    stage: app.stage,
+    coverNote: app.coverLetter ?? null,
+    appliedAt: app.appliedAt.toISOString(),
+    updatedAt: app.updatedAt.toISOString(),
     stageHistory,
   };
 }
 
 /**
  * GET /api/hr/applications
- * Search, filter, and paginate applications for HR (own company) or ADMIN (all).
  */
 router.get(
   "/applications",
@@ -82,7 +90,7 @@ router.get(
   requireRole(["HR", "ADMIN"]),
   async (req, res) => {
     const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+      typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
     const jobId =
       typeof req.query.jobId === "string" ? req.query.jobId.trim() : "";
     const stage =
@@ -96,7 +104,6 @@ router.get(
       50,
       Math.max(1, Number.parseInt(String(req.query.limit ?? "10"), 10) || 10)
     );
-    const offset = (page - 1) * limit;
 
     const user = req.user!;
     if (user.role === "HR" && !user.companyId) {
@@ -107,93 +114,81 @@ router.get(
       return;
     }
 
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-    const pushParam = (val: unknown) => {
-      params.push(val);
-      return `$${params.length}`;
-    };
-
-    if (user.role === "HR") {
-      conditions.push(`j.company_id = ${pushParam(user.companyId)}`);
+    if (jobId && !mongoose.isValidObjectId(jobId)) {
+      res.status(400).json({ error: "Invalid jobId filter" });
+      return;
     }
-
-    if (jobId) {
-      if (!uuidSchema.safeParse(jobId).success) {
-        res.status(400).json({ error: "Invalid jobId filter" });
-        return;
-      }
-      conditions.push(`a.job_id = ${pushParam(jobId)}`);
-    }
-
-    if (stage && stageEnum.safeParse(stage).success) {
-      conditions.push(`a.stage = ${pushParam(stage)}`);
-    }
-
-    if (search) {
-      const p = pushParam(`%${search}%`);
-      conditions.push(
-        `(u.full_name ILIKE ${p} OR u.email ILIKE ${p} OR j.title ILIKE ${p} OR COALESCE(cp.headline, '') ILIKE ${p} OR array_to_string(COALESCE(cp.skills, '{}'), ' ') ILIKE ${p})`
-      );
-    }
-
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     try {
-      const countRes = await pool.query<{ total: number }>(
-        `SELECT COUNT(*)::int AS total
-         FROM applications a
-         JOIN jobs j ON j.id = a.job_id
-         JOIN users u ON u.id = a.candidate_id
-         LEFT JOIN candidate_profiles cp ON cp.user_id = u.id
-         ${whereClause}`,
-        params
-      );
-      const total = countRes.rows[0]?.total ?? 0;
+      await connectMongo();
 
-      const listParams = [...params, limit, offset];
-      const limitParam = `$${listParams.length - 1}`;
-      const offsetParam = `$${listParams.length}`;
+      const jobFilter: Record<string, unknown> = {};
+      if (user.role === "HR") {
+        jobFilter.companyId = user.companyId;
+      }
+      if (jobId) {
+        jobFilter._id = jobId;
+      }
 
-      const listRes = await pool.query<HrApplicationRow>(
-        `SELECT
-           a.id,
-           a.job_id,
-           j.title AS job_title,
-           c.id AS company_id,
-           c.name AS company_name,
-           a.candidate_id,
-           u.full_name AS candidate_name,
-           u.email AS candidate_email,
-           cp.headline AS candidate_headline,
-           cp.location AS candidate_location,
-           cp.years_experience AS candidate_years_experience,
-           cp.skills AS candidate_skills,
-           a.resume_id,
-           rm.original_filename AS resume_filename,
-           a.stage,
-           a.cover_note,
-           a.applied_at,
-           a.updated_at
-         FROM applications a
-         JOIN jobs j ON j.id = a.job_id
-         JOIN companies c ON c.id = j.company_id
-         JOIN users u ON u.id = a.candidate_id
-         LEFT JOIN candidate_profiles cp ON cp.user_id = u.id
-         LEFT JOIN resume_metadata rm ON rm.id = a.resume_id
-         ${whereClause}
-         ORDER BY a.updated_at DESC
-         LIMIT ${limitParam} OFFSET ${offsetParam}`,
-        listParams
+      const matchingJobs = await Job.find(jobFilter).select("_id").lean();
+      const allowedJobIds = matchingJobs.map((j) => j._id);
+
+      const appFilter: Record<string, unknown> = {
+        jobId: { $in: allowedJobIds },
+      };
+      if (stage && stageEnum.safeParse(stage).success) {
+        appFilter.stage = stage;
+      }
+
+      const allApps = await Application.find(appFilter)
+        .populate<{ jobId: IJob & { companyId: ICompany } }>({
+          path: "jobId",
+          populate: { path: "companyId" },
+        })
+        .populate<{ userId: IUser }>("userId")
+        .populate<{ resumeId: IResumeMetadata | null }>("resumeId")
+        .sort({ updatedAt: -1 })
+        .lean();
+
+      const userIds = allApps.map((a) => a.userId?._id).filter(Boolean);
+      const profiles = await CandidateProfile.find({
+        userId: { $in: userIds },
+      }).lean();
+      const profileByUserId = new Map(
+        profiles.map((p) => [String(p.userId), p])
       );
 
-      const ids = listRes.rows.map((r) => r.id);
-      const historyMap = await fetchStageHistoryByApplicationIds(ids);
+      const filtered = allApps.filter((app) => {
+        if (!app.jobId || !app.userId) return false;
+        if (!search) return true;
+        const prof = profileByUserId.get(String(app.userId._id));
+        const haystack = [
+          app.userId.name,
+          app.userId.email,
+          app.jobId.title,
+          prof?.headline ?? "",
+          ...(prof?.skills ?? []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(search);
+      });
+
+      const total = filtered.length;
+      const offset = (page - 1) * limit;
+      const pageApps = filtered.slice(offset, offset + limit);
+
+      const historyMap = await fetchStageHistoryByApplicationIds(
+        pageApps.map((a) => a._id)
+      );
 
       res.json({
-        applications: listRes.rows.map((row) =>
-          formatHrApplication(row, historyMap.get(row.id) ?? [])
+        applications: pageApps.map((app) =>
+          formatHrApplication(
+            app as unknown as Parameters<typeof formatHrApplication>[0],
+            profileByUserId.get(String(app.userId._id)),
+            historyMap.get(String(app._id)) ?? []
+          )
         ),
         pagination: {
           page,
@@ -211,16 +206,13 @@ router.get(
 
 /**
  * PATCH /api/hr/applications/:id/stage
- * Transitions an application along Applied -> Screening -> Interview -> Selected -> Offered
- * and records an immutable audit trail entry.
  */
 router.patch(
   "/applications/:id/stage",
   authenticate,
   requireRole(["HR", "ADMIN"]),
   async (req, res) => {
-    const idParsed = uuidSchema.safeParse(req.params.id);
-    if (!idParsed.success) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
       res.status(400).json({ error: "Invalid application ID" });
       return;
     }
@@ -235,35 +227,23 @@ router.patch(
 
     const nextStage = parsed.data.stage;
     const notes = parsed.data.notes ?? null;
-    const applicationId = idParsed.data;
     const user = req.user!;
-    const client = await pool.connect();
 
     try {
-      await client.query("BEGIN");
+      await connectMongo();
+      const existing = await Application.findById(req.params.id).populate<{
+        jobId: IJob;
+      }>("jobId");
 
-      const existingRes = await client.query<{
-        id: string;
-        stage: ApplicationStage;
-        company_id: string;
-      }>(
-        `SELECT a.id, a.stage, j.company_id
-         FROM applications a
-         JOIN jobs j ON j.id = a.job_id
-         WHERE a.id = $1
-         FOR UPDATE`,
-        [applicationId]
-      );
-
-      const existing = existingRes.rows[0];
-      if (!existing) {
-        await client.query("ROLLBACK");
+      if (!existing || !existing.jobId) {
         res.status(404).json({ error: "Application not found" });
         return;
       }
 
-      if (user.role === "HR" && existing.company_id !== user.companyId) {
-        await client.query("ROLLBACK");
+      if (
+        user.role === "HR" &&
+        String(existing.jobId.companyId) !== user.companyId
+      ) {
         res.status(403).json({
           error: "Forbidden: cannot modify applications for another company",
         });
@@ -272,7 +252,6 @@ router.patch(
 
       const allowedNext = ALLOWED_STAGE_TRANSITIONS[existing.stage] ?? [];
       if (!allowedNext.includes(nextStage)) {
-        await client.query("ROLLBACK");
         res.status(400).json({
           error: `Invalid stage transition from '${existing.stage}' to '${nextStage}'. Allowed next stage: ${
             allowedNext.length > 0 ? allowedNext.join(", ") : "none (terminal stage)"
@@ -281,64 +260,43 @@ router.patch(
         return;
       }
 
-      await client.query(
-        `UPDATE applications SET stage = $1, updated_at = NOW() WHERE id = $2`,
-        [nextStage, applicationId]
-      );
+      const prevStage = existing.stage;
+      existing.stage = nextStage;
+      existing.status = STAGE_TO_STATUS[nextStage];
+      await existing.save();
 
-      await client.query(
-        `INSERT INTO application_stage_history (
-           application_id, changed_by, from_stage, to_stage, notes
-         )
-         VALUES ($1, $2, $3, $4, $5)`,
-        [applicationId, user.id, existing.stage, nextStage, notes]
-      );
+      await ApplicationStageHistory.create({
+        applicationId: existing._id,
+        changedBy: user.id,
+        fromStage: prevStage,
+        toStage: nextStage,
+        notes,
+      });
 
-      await client.query("COMMIT");
+      const updated = await Application.findById(existing._id)
+        .populate<{ jobId: IJob & { companyId: ICompany } }>({
+          path: "jobId",
+          populate: { path: "companyId" },
+        })
+        .populate<{ userId: IUser }>("userId")
+        .populate<{ resumeId: IResumeMetadata | null }>("resumeId")
+        .lean();
 
-      const updatedRes = await pool.query<HrApplicationRow>(
-        `SELECT
-           a.id,
-           a.job_id,
-           j.title AS job_title,
-           c.id AS company_id,
-           c.name AS company_name,
-           a.candidate_id,
-           u.full_name AS candidate_name,
-           u.email AS candidate_email,
-           cp.headline AS candidate_headline,
-           cp.location AS candidate_location,
-           cp.years_experience AS candidate_years_experience,
-           cp.skills AS candidate_skills,
-           a.resume_id,
-           rm.original_filename AS resume_filename,
-           a.stage,
-           a.cover_note,
-           a.applied_at,
-           a.updated_at
-         FROM applications a
-         JOIN jobs j ON j.id = a.job_id
-         JOIN companies c ON c.id = j.company_id
-         JOIN users u ON u.id = a.candidate_id
-         LEFT JOIN candidate_profiles cp ON cp.user_id = u.id
-         LEFT JOIN resume_metadata rm ON rm.id = a.resume_id
-         WHERE a.id = $1`,
-        [applicationId]
-      );
+      const profile = await CandidateProfile.findOne({
+        userId: updated!.userId._id,
+      }).lean();
+      const historyMap = await fetchStageHistoryByApplicationIds([existing._id]);
 
-      const historyMap = await fetchStageHistoryByApplicationIds([applicationId]);
       res.json({
         application: formatHrApplication(
-          updatedRes.rows[0],
-          historyMap.get(applicationId) ?? []
+          updated as unknown as Parameters<typeof formatHrApplication>[0],
+          profile ?? undefined,
+          historyMap.get(String(existing._id)) ?? []
         ),
       });
     } catch (err) {
-      await client.query("ROLLBACK");
       console.error("Stage transition error:", err);
       res.status(500).json({ error: "Failed to transition application stage" });
-    } finally {
-      client.release();
     }
   }
 );

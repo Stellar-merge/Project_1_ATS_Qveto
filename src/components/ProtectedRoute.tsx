@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import type { UserRole } from "@/lib/api";
@@ -12,24 +13,37 @@ interface ProtectedRouteProps {
 }
 
 /**
- * Enforces role-based UI access when a user is signed in.
- * Allows unauthenticated portal preview when browsing without auth.
+ * Enforces authentication and role-based UI access on all dashboard routes.
+ * Unauthenticated users are redirected to /login.
  */
 export default function ProtectedRoute({
   children,
   allowedRoles,
 }: ProtectedRouteProps) {
   const { user, isLoading } = useAuth();
+  const router = useRouter();
 
-  if (isLoading) {
+  useEffect(() => {
+    if (!isLoading && !user) {
+      const targetRole =
+        allowedRoles?.includes("HR") && !allowedRoles?.includes("CANDIDATE")
+          ? "HR"
+          : allowedRoles?.includes("CANDIDATE") && !allowedRoles?.includes("HR")
+          ? "CANDIDATE"
+          : "";
+      router.replace(targetRole ? `/login?role=${targetRole}` : "/login");
+    }
+  }, [isLoading, user, allowedRoles, router]);
+
+  if (isLoading || !user) {
     return (
-      <div className="min-h-[50vh] flex items-center justify-center text-slate-400 text-sm">
-        Loading workspace...
+      <div className="min-h-[60vh] flex items-center justify-center text-slate-400 text-sm">
+        Checking authentication...
       </div>
     );
   }
 
-  if (user && allowedRoles && !allowedRoles.includes(user.role)) {
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center px-4">
         <div className="max-w-md w-full bg-[#181a20] border border-white/[0.08] rounded-2xl p-8 text-center">
@@ -42,10 +56,12 @@ export default function ProtectedRoute({
             this page.
           </p>
           <Link
-            href="/"
+            href={
+              user.role === "HR" ? "/dashboard/hr" : "/dashboard/candidate"
+            }
             className="inline-block bg-[#05d686] hover:bg-[#04be77] text-[#0d1410] font-semibold text-sm px-5 py-2.5 rounded-xl transition-all"
           >
-            Back to Home
+            Go to My Dashboard
           </Link>
         </div>
       </div>

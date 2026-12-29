@@ -4,10 +4,12 @@ import express, { type NextFunction, type Request, type Response } from "express
 import helmet from "helmet";
 import { env } from "./config/env.js";
 import applicationsRouter from "./routes/applications.js";
+import analyticsRouter from "./routes/analytics.js";
 import authRouter from "./routes/auth.js";
 import candidateRouter from "./routes/candidate.js";
 import healthRouter from "./routes/health.js";
 import hrRouter from "./routes/hr.js";
+import interviewsRouter from "./routes/interviews.js";
 import jobsRouter from "./routes/jobs.js";
 import offersRouter from "./routes/offers.js";
 import onboardingRouter from "./routes/onboarding.js";
@@ -32,6 +34,8 @@ app.use("/api/candidate", candidateRouter);
 app.use("/api/resumes", resumesRouter);
 app.use("/api/applications", applicationsRouter);
 app.use("/api/hr", hrRouter);
+app.use("/api/interviews", interviewsRouter);
+app.use("/api/analytics", analyticsRouter);
 app.use("/api/offers", offersRouter);
 app.use("/api/onboarding", onboardingRouter);
 

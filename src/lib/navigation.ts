@@ -36,19 +36,13 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {
-  ADMIN: "/dashboard/admin",
+  ADMIN: "/dashboard/hr",
   HR: "/dashboard/hr",
   CANDIDATE: "/dashboard/candidate",
 };
 
 export const ROLE_NAV_ITEMS: Record<UserRole, DashboardNavItem[]> = {
   ADMIN: [
-    {
-      label: "Admin Overview",
-      href: "/dashboard/admin",
-      icon: "shield-check",
-      description: "Users, roles & company settings",
-    },
     {
       label: "Jobs",
       href: "/dashboard/jobs",
@@ -142,7 +136,6 @@ export const ROLE_NAV_ITEMS: Record<UserRole, DashboardNavItem[]> = {
 };
 
 export function inferRoleFromPath(pathname: string): UserRole {
-  if (pathname.startsWith("/dashboard/admin")) return "ADMIN";
   if (pathname.startsWith("/dashboard/candidate")) return "CANDIDATE";
   return "HR";
 }
