@@ -11,7 +11,9 @@ export async function connectMongo(): Promise<typeof mongoose> {
 
   if (!connectPromise) {
     connectPromise = mongoose
-      .connect(env.mongodbUri)
+      .connect(env.mongodbUri, {
+        serverSelectionTimeoutMS: 5000,
+      })
       .catch((err) => {
         connectPromise = null;
         throw err;

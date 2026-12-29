@@ -1,6 +1,3 @@
-import mammoth from "mammoth";
-import { PDFParse } from "pdf-parse";
-
 const MAX_RESUME_CHARS = 24_000;
 const MIN_MEANINGFUL_TEXT_CHARS = 30;
 
@@ -29,6 +26,7 @@ function normalizeText(raw: string): string {
 }
 
 async function extractFromPdf(buffer: Buffer): Promise<string> {
+  const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
     const result = await parser.getText();
@@ -46,6 +44,7 @@ async function extractFromPdf(buffer: Buffer): Promise<string> {
 
 async function extractFromDocx(buffer: Buffer): Promise<string> {
   try {
+    const mammoth = (await import("mammoth")).default;
     const result = await mammoth.extractRawText({ buffer });
     return result.value ?? "";
   } catch (err) {
