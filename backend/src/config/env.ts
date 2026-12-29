@@ -24,6 +24,9 @@ export const env = {
   cookieName: "ats_token",
   uploadDir: process.env.UPLOAD_DIR ?? "../uploads",
   maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB ?? 5),
+  geminiApiKey: (process.env.GEMINI_API_KEY ?? "").trim(),
+  geminiModel: (process.env.GEMINI_MODEL ?? "gemini-2.5-flash").trim() || "gemini-2.5-flash",
+  llmTimeoutMs: Math.max(3000, Number(process.env.LLM_TIMEOUT_MS ?? 20000) || 20000),
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "",
   supabasePublishableKey:
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??

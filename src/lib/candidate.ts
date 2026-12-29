@@ -58,6 +58,11 @@ export interface ATSAnalysisResult {
   missingKeywords?: string[];
   recommendations?: string[];
   checkpointCount?: number;
+  provider?: "gemini" | "heuristic";
+  model?: string;
+  fallbackReason?: string;
+  extractedChars?: number;
+  isLikelyScannedPdf?: boolean;
 }
 
 export interface ResumeUploadResponse {
@@ -140,10 +145,10 @@ export interface UploadResumeOptions {
   resumeText?: string;
 }
 
-export async function uploadResume(
+function buildResumeFormData(
   file: File | null,
-  options: UploadResumeOptions = {}
-): Promise<ResumeUploadResponse> {
+  options: UploadResumeOptions
+): FormData {
   const formData = new FormData();
   if (file) {
     formData.append("file", file);
@@ -157,10 +162,26 @@ export async function uploadResume(
   if (options.resumeText?.trim()) {
     formData.append("resumeText", options.resumeText.trim());
   }
+  return formData;
+}
 
+export async function analyzeResumePublic(
+  file: File | null,
+  options: UploadResumeOptions = {}
+): Promise<ResumeUploadResponse> {
+  return apiFetch<ResumeUploadResponse>("/resumes/analyze", {
+    method: "POST",
+    body: buildResumeFormData(file, options),
+  });
+}
+
+export async function uploadResume(
+  file: File | null,
+  options: UploadResumeOptions = {}
+): Promise<ResumeUploadResponse> {
   return apiFetch<ResumeUploadResponse>("/resumes/upload", {
     method: "POST",
-    body: formData,
+    body: buildResumeFormData(file, options),
   });
 }
 
